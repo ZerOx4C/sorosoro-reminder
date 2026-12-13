@@ -3,7 +3,7 @@
 ## 技術スタック(変更不可)
 
 - バックエンド: Go + 標準 `net/http` のみ(Gin/Echo等のWebフレームワークは導入しない)
-- DB: SQLite、ドライバは `modernc.org/sqlite`(CGO不要で、Docker・Windows向けに静的バイナリ1つでビルドできるため。`mattn/go-sqlite3` はCGOが要るため不採用)。kondate-supporterと同じドライバにそろえる
+- DB: SQLite、ドライバは `modernc.org/sqlite`(CGO不要で、Docker向けに静的バイナリ1つでビルドできるため。`mattn/go-sqlite3` はCGOが要るため不採用)。kondate-supporterと同じドライバにそろえる
 - フロントエンド: 素のHTML/CSS/JavaScript(フレームワーク・ビルドツール・SPA化なし)
 
 ## 方針
@@ -22,7 +22,8 @@
 
 ## 動作確認
 
-- 画面の確認は `make run` で起動し、`http://localhost:8084/` を開く。手で `go build` して別名のexeを作らない
-- `make run` は `DEV_MODE=1` で画面ファイルをディスクから直接配信するため、HTML/JSの変更は再起動なしで反映される。Goコードの変更は起動し直す
-- `make run` のデータ用フォルダは、リポジトリ直下の `data`(Git管理外)になる
-- 確認が終わったら止める(残ったサーバーがポートとメモリを占め続け、次の `make run` のビルドも実行中のexeを上書きできずに失敗するため)
+- 画面の確認は `make run` で起動し、`http://localhost:8084/` を開く。手で `go build` したexeでは確かめない
+- `make run` はDockerのイメージを作ってコンテナで起動する。画面もイメージに含まれるので、HTML/JSやGoのコードを変えたら、止めて `make run` をやり直す
+- `make run` は `docker run -it` で起動するので、端末から実行する。端末の無い実行環境や、Git Bashの専用ウィンドウ(mintty)では起動に失敗することがある
+- `make run` のデータ用フォルダは、リポジトリ直下の `data`(Git管理外)をコンテナの `/data` にマウントしたものになる
+- 確認が終わったら Ctrl+C で止める(コンテナが残るとホストの8084番を使い続け、次の `make run` が起動に失敗するため)

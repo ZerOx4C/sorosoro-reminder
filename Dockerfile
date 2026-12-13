@@ -8,7 +8,7 @@ COPY go.mod ./
 RUN go mod download
 
 COPY . .
-# GOOS・GOARCHは指定せず、ビルドしたPCに合わせる。リンカフラグはMakefileのRELEASE_LDFLAGSと同じ。
+# GOOS・GOARCHは指定せず、ビルドしたPCに合わせる。-trimpathと-ldflags="-s -w"で、ビルドしたPCのパスとシンボルを除く。
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/sorosoro-reminder ./cmd/server
 
 # 実行ステージ。静的バイナリ1つで動くので、バイナリだけを入れる。
