@@ -3,8 +3,7 @@ FROM golang:1.26 AS build
 WORKDIR /src
 
 # 依存だけを先に取得し、ソースを変えたときもこの層のキャッシュを使えるようにする。
-# 外部依存がまだ無く go.sum が無いので、go.mod だけを写す。依存を足して go.sum ができたら、ここに足す。
-COPY go.mod ./
+COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .

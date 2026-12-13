@@ -8,6 +8,7 @@ import (
 
 	"sorosoro-reminder/internal/config"
 	"sorosoro-reminder/internal/handler"
+	"sorosoro-reminder/internal/store"
 	"sorosoro-reminder/web"
 )
 
@@ -30,7 +31,13 @@ func main() {
 		}
 	}
 
-	router := handler.NewRouter(staticFS, staticETags)
+	st, err := store.Open(cfg.DataDir)
+	if err != nil {
+		log.Fatalf("store: %v", err)
+	}
+	defer st.Close()
+
+	router := handler.NewRouter(staticFS, staticETags, st)
 
 	log.Printf("listening on %s (dev mode: %v, data dir: %s)", cfg.Addr, cfg.DevMode, cfg.DataDir)
 	if err := http.ListenAndServe(cfg.Addr, router); err != nil {
