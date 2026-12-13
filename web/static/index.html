@@ -4,13 +4,38 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>sorosoro-reminder</title>
-<style>
-  body { font-family: sans-serif; margin: 0 auto; padding: 1rem; max-width: 40rem; }
-  h1 { font-size: 1.4rem; }
-</style>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
 </head>
 <body>
 <h1>sorosoro-reminder</h1>
-<p>繰り返す作業の時期を知らせるWebアプリ(準備中)。</p>
+
+<section>
+  <h2>項目を登録</h2>
+  <!-- 入力のチェックはサーバーに任せ、返ったメッセージを出すので、novalidateにする。 -->
+  <form id="item-form" novalidate>
+    <label>
+      タイトル
+      <input type="text" name="title" autocomplete="off">
+    </label>
+    <label>
+      周期(日数)
+      <input type="number" name="interval_days" min="1" step="1" inputmode="numeric">
+    </label>
+    <label>
+      アイコン画像(任意)
+      <input type="file" name="icon" accept="image/*">
+    </label>
+    <p id="form-error" class="error" role="alert" hidden></p>
+    <button type="submit">登録</button>
+  </form>
+</section>
+
+<section>
+  <h2>項目の一覧</h2>
+  <p id="list-error" class="error" role="alert" hidden></p>
+  <p id="list-empty" hidden>項目はまだありません。</p>
+  <ul id="item-list"></ul>
+</section>
 </body>
 </html>
