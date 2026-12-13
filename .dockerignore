@@ -1,0 +1,7 @@
+# ビルドに要らないものを送らない。
+.git
+.claude
+bin
+data
+docs
+*.md

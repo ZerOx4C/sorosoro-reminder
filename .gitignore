@@ -1,0 +1,3 @@
+/bin/
+# make run で使うデータ用フォルダ(SOROSORO_DATA_DIRの既定値)
+/data/
