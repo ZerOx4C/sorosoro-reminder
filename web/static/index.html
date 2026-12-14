@@ -11,31 +11,40 @@
 <h1>sorosoro-reminder</h1>
 
 <section>
-  <h2>項目を登録</h2>
-  <!-- 入力のチェックはサーバーに任せ、返ったメッセージを出すので、novalidateにする。 -->
-  <form id="item-form" novalidate>
-    <label>
-      タイトル
-      <input type="text" name="title" autocomplete="off">
-    </label>
-    <label>
-      周期(日数)
-      <input type="number" name="interval_days" min="1" step="1" inputmode="numeric">
-    </label>
-    <label>
-      アイコン画像(任意)
-      <input type="file" name="icon" accept="image/*">
-    </label>
-    <p id="form-error" class="error" role="alert" hidden></p>
-    <button type="submit">登録</button>
-  </form>
-</section>
-
-<section>
   <h2>項目の一覧</h2>
   <p id="list-error" class="error" role="alert" hidden></p>
+  <ul id="item-list">
+    <!-- 追加用のパネル。一覧を読み直しても残し、項目はこの後ろに並べる。 -->
+    <li class="add-panel"><button type="button" id="add-item-button" aria-haspopup="dialog">+ 追加</button></li>
+  </ul>
   <p id="list-empty" hidden>項目はまだありません。</p>
-  <ul id="item-list"></ul>
 </section>
+
+<!-- 中身を.dialog-innerで覆い、dialog自身が押されたら外側のタップとみなせるようにする。 -->
+<dialog id="item-dialog" aria-labelledby="item-dialog-title">
+  <div class="dialog-inner">
+    <div class="dialog-header">
+      <h2 id="item-dialog-title">項目を登録</h2>
+      <button type="button" id="item-dialog-close" aria-label="閉じる" title="閉じる">×</button>
+    </div>
+    <!-- 入力のチェックはサーバーに任せ、返ったメッセージを出すので、novalidateにする。 -->
+    <form id="item-form" novalidate>
+      <label>
+        タイトル
+        <input type="text" name="title" autocomplete="off">
+      </label>
+      <label>
+        周期(日数)
+        <input type="number" name="interval_days" min="1" step="1" inputmode="numeric">
+      </label>
+      <label>
+        アイコン画像(任意)
+        <input type="file" name="icon" accept="image/*">
+      </label>
+      <p id="form-error" class="error" role="alert" hidden></p>
+      <button type="submit">登録</button>
+    </form>
+  </div>
+</dialog>
 </body>
 </html>

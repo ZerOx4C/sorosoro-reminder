@@ -5,6 +5,9 @@ const MAX_ICON_SIZE = 2 * 1024 * 1024;
 // 上限を超える画像を縮小するときの、長辺の長さ。PNGにしても上限を超えない大きさにする。
 const SHRUNK_ICON_SIDE = 512;
 
+const addButton = document.getElementById('add-item-button');
+const dialog = document.getElementById('item-dialog');
+const closeButton = document.getElementById('item-dialog-close');
 const form = document.getElementById('item-form');
 const submitButton = form.querySelector('button[type="submit"]');
 const formError = document.getElementById('form-error');
@@ -99,7 +102,9 @@ function createListItem(item) {
 async function loadItems() {
   try {
     const items = await request('/api/items');
-    list.replaceChildren(...items.map(createListItem));
+    // 追加用のパネルは、フォーカスが外れないように取り外さず、項目だけを入れ替える。
+    list.querySelectorAll('li:not(.add-panel)').forEach((li) => li.remove());
+    list.append(...items.map(createListItem));
     listEmpty.hidden = items.length > 0;
     showError(listError, '');
   } catch (error) {
@@ -107,11 +112,56 @@ async function loadItems() {
   }
 }
 
+// 送っている間はtrue。結果を出す前にダイアログを閉じないようにする。
+let sending = false;
+
+// setSending は送信中かどうかを切り替える。送っている間はボタンを押せなくして、二重の登録も防ぐ。
+function setSending(value) {
+  sending = value;
+  submitButton.disabled = value;
+  closeButton.disabled = value;
+}
+
+// openDialog は入力を空にしてから、登録のダイアログを開く。
+function openDialog() {
+  form.reset();
+  showError(formError, '');
+  dialog.showModal();
+  form.elements.title.focus();
+}
+
+function closeDialog() {
+  if (sending) return;
+  dialog.close();
+  addButton.focus();
+}
+
+// onOutsideTap は、ダイアログ自身(外側)で pointerdown と click の両方が起きたときだけ、外側のタップとみなす。
+// 中で押し始めて外で離した操作(入力欄の文字の選択など)では閉じないようにする。
+function onOutsideTap(target, handler) {
+  let downOnTarget = false;
+  target.addEventListener('pointerdown', (event) => {
+    downOnTarget = event.target === target;
+  });
+  target.addEventListener('click', (event) => {
+    if (event.target === target && downOnTarget) handler();
+    downOnTarget = false;
+  });
+}
+
+addButton.addEventListener('click', openDialog);
+closeButton.addEventListener('click', closeDialog);
+// Escでの閉じ方も、ボタンと同じにする。
+dialog.addEventListener('cancel', (event) => {
+  event.preventDefault();
+  closeDialog();
+});
+onOutsideTap(dialog, closeDialog);
+
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   showError(formError, '');
-  // 送っている間はボタンを押せなくして、二重の登録を防ぐ。
-  submitButton.disabled = true;
+  setSending(true);
   try {
     const data = new FormData(form);
     const file = form.elements.icon.files[0];
@@ -119,13 +169,16 @@ form.addEventListener('submit', async (event) => {
       data.set('icon', await shrinkImage(file), 'icon');
     }
     await request('/api/items', { method: 'POST', body: data });
-    form.reset();
-    await loadItems();
   } catch (error) {
     showError(formError, error.message);
+    // 送信ボタンを無効にした間に外れたフォーカスを、入力欄へ戻す。
+    form.elements.title.focus();
+    return;
   } finally {
-    submitButton.disabled = false;
+    setSending(false);
   }
+  closeDialog();
+  await loadItems();
 });
 
 loadItems();
