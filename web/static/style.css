@@ -6,6 +6,11 @@ h2 { font-size: 1.1rem; }
 /* 見出しは画面を切り替えたときにフォーカスを受けるだけで、操作するものではないので、枠を出さない。 */
 h2:focus { outline: none; }
 
+/* 操作のための文字はクリックや長押しで選択されないようにし、詳細表示の値と入力欄の中だけを選択できるようにする。 */
+/* ファイル選択は文字を入力する欄ではないので、戻さない。iOSのSafariは接頭辞の付いた指定が要る。 */
+body { -webkit-user-select: none; user-select: none; }
+.field-value, input:not([type="file"]), textarea { -webkit-user-select: text; user-select: text; }
+
 /* [hidden]より後ろで display を指定すると隠れなくなるので、常に隠す。 */
 [hidden] { display: none !important; }
 
