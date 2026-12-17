@@ -26,11 +26,11 @@ func TestStorePersistsAcrossReopen(t *testing.T) {
 	}
 
 	icon := &Icon{ContentType: "image/png", Data: []byte("\x89PNG\r\n\x1a\ndummy")}
-	a, err := s.CreateItem(ctx, "エアコンのフィルター", 30, icon)
+	a, err := s.CreateItem(ctx, ItemInput{Title: "エアコンのフィルター", Description: "型番: A-1\n2枚入り", IntervalDays: 30, Icon: icon})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := s.CreateItem(ctx, "浄水器のカートリッジ", 90, nil)
+	b, err := s.CreateItem(ctx, ItemInput{Title: "浄水器のカートリッジ", IntervalDays: 90})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestStorePersistsAcrossReopen(t *testing.T) {
 	}
 	for i, want := range []Item{a, b} {
 		got := items[i]
-		if got.ID != want.ID || got.Title != want.Title || got.IntervalDays != want.IntervalDays ||
+		if got.ID != want.ID || got.Title != want.Title || got.Description != want.Description || got.IntervalDays != want.IntervalDays ||
 			got.HasIcon != want.HasIcon || !got.CreatedAt.Equal(want.CreatedAt) {
 			t.Fatalf("items[%d] = %+v, want %+v", i, got, want)
 		}

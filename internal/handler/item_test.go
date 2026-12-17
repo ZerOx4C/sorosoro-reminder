@@ -37,6 +37,12 @@ type formFile struct {
 // newMultipartRequest は fields と file(nilなら付けない)をmultipart/form-dataにした POST /api/items を作る。
 func newMultipartRequest(t *testing.T, fields map[string]string, file *formFile) *http.Request {
 	t.Helper()
+	return newMultipartRequestTo(t, http.MethodPost, "/api/items", fields, file)
+}
+
+// newMultipartRequestTo は newMultipartRequest の、メソッドとパスを選べる版。
+func newMultipartRequestTo(t *testing.T, method, path string, fields map[string]string, file *formFile) *http.Request {
+	t.Helper()
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
 	for k, v := range fields {
@@ -56,7 +62,7 @@ func newMultipartRequest(t *testing.T, fields map[string]string, file *formFile)
 	if err := mw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodPost, "/api/items", &body)
+	req := httptest.NewRequest(method, path, &body)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	return req
 }
@@ -167,6 +173,8 @@ func TestCreateItemValidation(t *testing.T) {
 		{"タイトルなし", newMultipartRequest(t, without("title"), nil), http.StatusBadRequest},
 		{"タイトルが空白だけ", newMultipartRequest(t, with("title", "  \t"), nil), http.StatusBadRequest},
 		{"タイトルが長すぎる", newMultipartRequest(t, with("title", strings.Repeat("あ", maxTitleLength+1)), nil), http.StatusBadRequest},
+		{"説明が長すぎる", newMultipartRequest(t, with("description", strings.Repeat("あ", maxDescriptionLength+1)), nil), http.StatusBadRequest},
+		{"説明の文字が不正", newMultipartRequest(t, with("description", "a\xffb"), nil), http.StatusBadRequest},
 		{"周期なし", newMultipartRequest(t, without("interval_days"), nil), http.StatusBadRequest},
 		{"周期が0", newMultipartRequest(t, with("interval_days", "0"), nil), http.StatusBadRequest},
 		{"周期が負", newMultipartRequest(t, with("interval_days", "-1"), nil), http.StatusBadRequest},
@@ -215,5 +223,115 @@ func TestCreateItemValidation(t *testing.T) {
 	}
 	if len(list) != 1 {
 		t.Fatalf("len(list) = %d, want 1 (only the valid upload)", len(list))
+	}
+}
+
+// decodeItem は応答のステータスを確かめ、項目のJSONを読む。
+func decodeItem(t *testing.T, rec *httptest.ResponseRecorder, status int) itemResponse {
+	t.Helper()
+	if rec.Code != status {
+		t.Fatalf("status %d, want %d (body %s)", rec.Code, status, rec.Body.String())
+	}
+	var it itemResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &it); err != nil {
+		t.Fatal(err)
+	}
+	return it
+}
+
+// 説明付きで登録した項目を取得・更新でき、アイコンを送らない更新では今のアイコンが残ることを確かめる。
+func TestGetAndUpdateItem(t *testing.T) {
+	h := newTestRouter(t)
+	created := decodeItem(t, serve(h, newMultipartRequest(t,
+		map[string]string{"title": "フィルター", "description": " 型番: A-1\r\n2枚入り\r\n", "interval_days": "30"},
+		&formFile{"icon.png", pngData})), http.StatusCreated)
+	if created.Description != "型番: A-1\n2枚入り" {
+		t.Fatalf("created.Description = %q", created.Description)
+	}
+	other := decodeItem(t, serve(h, newMultipartRequest(t,
+		map[string]string{"title": "浄水器", "interval_days": "90"}, nil)), http.StatusCreated)
+
+	path := "/api/items/" + strconv.FormatInt(created.ID, 10)
+	get := func(p string) itemResponse {
+		t.Helper()
+		return decodeItem(t, serve(h, httptest.NewRequest(http.MethodGet, p, nil)), http.StatusOK)
+	}
+	same := func(a, b itemResponse) bool {
+		return a.ID == b.ID && a.Title == b.Title && a.Description == b.Description &&
+			a.IntervalDays == b.IntervalDays && a.CreatedAt == b.CreatedAt && (a.IconURL == nil) == (b.IconURL == nil)
+	}
+	wantIcon := func(data []byte, contentType string) {
+		t.Helper()
+		rec := serve(h, httptest.NewRequest(http.MethodGet, path+"/icon", nil))
+		if rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), data) || rec.Header().Get("Content-Type") != contentType {
+			t.Fatalf("icon: status %d, type %q, body %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.Bytes())
+		}
+	}
+	if got := get(path); !same(got, created) {
+		t.Fatalf("get = %+v, want %+v", got, created)
+	}
+
+	// アイコンを送らない更新。
+	updated := decodeItem(t, serve(h, newMultipartRequestTo(t, http.MethodPut, path,
+		map[string]string{"title": "新しいフィルター", "description": "洗って使う", "interval_days": "60"}, nil)), http.StatusOK)
+	want := created
+	want.Title, want.Description, want.IntervalDays = "新しいフィルター", "洗って使う", 60
+	if !same(updated, want) || !same(get(path), want) {
+		t.Fatalf("updated = %+v, want %+v", updated, want)
+	}
+	wantIcon(pngData, "image/png")
+
+	// アイコンを差し替える更新。説明を送らなければ空になる。
+	gif := []byte("GIF89a-dummy")
+	updated = decodeItem(t, serve(h, newMultipartRequestTo(t, http.MethodPut, path,
+		map[string]string{"title": "新しいフィルター", "interval_days": "60"}, &formFile{"a.gif", gif})), http.StatusOK)
+	if updated.Description != "" {
+		t.Fatalf("updated.Description = %q, want empty", updated.Description)
+	}
+	wantIcon(gif, "image/gif")
+
+	// 入力が不正な更新は400で、項目は変わらない。
+	rec := serve(h, newMultipartRequestTo(t, http.MethodPut, path,
+		map[string]string{"title": "", "interval_days": "1"}, nil))
+	if rec.Code != http.StatusBadRequest || !same(get(path), updated) {
+		t.Fatalf("invalid update: status %d, item %+v", rec.Code, get(path))
+	}
+
+	// アイコンの無い項目にも足せる。ここまでの更新は、ほかの項目を変えていない。
+	otherPath := "/api/items/" + strconv.FormatInt(other.ID, 10)
+	if got := get(otherPath); !same(got, other) {
+		t.Fatalf("other = %+v, want %+v", got, other)
+	}
+	if got := decodeItem(t, serve(h, newMultipartRequestTo(t, http.MethodPut, otherPath,
+		map[string]string{"title": "浄水器", "interval_days": "90"}, &formFile{"a.png", pngData})), http.StatusOK); got.IconURL == nil {
+		t.Fatal("icon_url is null after adding icon")
+	}
+
+	// 無い項目と、数でないidは404。
+	for _, p := range []string{"/api/items/9999", "/api/items/abc", "/api/items/0"} {
+		for _, req := range []*http.Request{
+			httptest.NewRequest(http.MethodGet, p, nil),
+			newMultipartRequestTo(t, http.MethodPut, p, map[string]string{"title": "a", "interval_days": "1"}, &formFile{"a.png", pngData}),
+		} {
+			if rec := serve(h, req); rec.Code != http.StatusNotFound {
+				t.Fatalf("%s %s: status %d, want 404", req.Method, p, rec.Code)
+			}
+		}
+	}
+}
+
+// 上限ちょうどの説明とアイコンを同時に送っても、リクエスト全体の上限に収まることを確かめる。
+// 改行はCRLFで送られても1文字と数える。
+func TestCreateItemAtLimits(t *testing.T) {
+	h := newTestRouter(t)
+	half := strings.Repeat("😀", maxDescriptionLength/2-1)
+	icon := append(append([]byte{}, pngData...), make([]byte, maxIconSize-len(pngData))...)
+	got := decodeItem(t, serve(h, newMultipartRequest(t, map[string]string{
+		"title":         strings.Repeat("😀", maxTitleLength),
+		"description":   half + "\r\n\r\n" + half,
+		"interval_days": "36500",
+	}, &formFile{"a.png", icon})), http.StatusCreated)
+	if got.Description != half+"\n\n"+half {
+		t.Fatalf("description length = %d", len(got.Description))
 	}
 }
