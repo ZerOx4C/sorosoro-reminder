@@ -32,6 +32,8 @@ button:disabled, .button.disabled { opacity: 0.5; cursor: default; }
 /* 詳細・登録・編集の画面。上に戻る手段と主な操作を置き、その下に項目の内容を同じ順で並べる。 */
 .screen-header { display: flex; justify-content: space-between; gap: 0.5rem; }
 .fields { display: flex; flex-direction: column; gap: 1rem; margin-top: 0.75rem; }
+/* 押すと文言が変わるので、幅が動かないように画面の幅いっぱいにする。 */
+#detail-done { width: 100%; }
 .field { display: flex; flex-direction: column; gap: 0.25rem; }
 .field-name { color: #555; font-size: 0.9rem; }
 /* 説明の改行を保つ。 */

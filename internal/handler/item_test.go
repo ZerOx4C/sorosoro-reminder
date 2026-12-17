@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"sorosoro-reminder/internal/store"
 )
@@ -20,12 +21,18 @@ var pngData = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
 // newTestRouter は一時フォルダのDBを使うルーターを返す。
 func newTestRouter(t *testing.T) http.Handler {
 	t.Helper()
+	return newTestRouterAt(t, time.Now)
+}
+
+// newTestRouterAt は newTestRouter の、今の時刻を選べる版。
+func newTestRouterAt(t *testing.T, now func() time.Time) http.Handler {
+	t.Helper()
 	st, err := store.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	return NewRouter(fstest.MapFS{"index.html": {Data: []byte("<!DOCTYPE html>")}}, nil, st)
+	return newRouter(fstest.MapFS{"index.html": {Data: []byte("<!DOCTYPE html>")}}, nil, st, now)
 }
 
 // formFile はmultipartで送るファイル1つ。
@@ -333,5 +340,77 @@ func TestCreateItemAtLimits(t *testing.T) {
 	}, &formFile{"a.png", icon})), http.StatusCreated)
 	if got.Description != half+"\n\n"+half {
 		t.Fatalf("description length = %d", len(got.Description))
+	}
+}
+
+// 実施を日本時間の今日の日付で記録して取り消せること、「N日前」の日数も日本時間の日付で数えることを確かめる。
+func TestCompletionAPI(t *testing.T) {
+	now := time.Date(2026, 3, 1, 15, 30, 0, 0, time.UTC) // 日本時間の3月2日0時30分
+	h := newTestRouterAt(t, func() time.Time { return now })
+	created := decodeItem(t, serve(h, newMultipartRequest(t,
+		map[string]string{"title": "フィルター", "interval_days": "30"}, nil)), http.StatusCreated)
+	path := "/api/items/" + strconv.FormatInt(created.ID, 10)
+
+	// wantLast は前回実施日と日数を確かめる。dateが空なら、どちらもnullであることを確かめる。
+	wantLast := func(it itemResponse, date string, days int) {
+		t.Helper()
+		if date == "" {
+			if it.LastDoneOn != nil || it.DaysSinceDone != nil {
+				t.Fatalf("item = %+v, want no last done", it)
+			}
+			return
+		}
+		if it.LastDoneOn == nil || *it.LastDoneOn != date || it.DaysSinceDone == nil || *it.DaysSinceDone != days {
+			t.Fatalf("item = %+v, want last done %s (%d days)", it, date, days)
+		}
+	}
+	record := func() completionResponse {
+		t.Helper()
+		rec := serve(h, httptest.NewRequest(http.MethodPost, path+"/completions", nil))
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("record: status %d, body %s", rec.Code, rec.Body.String())
+		}
+		var c completionResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &c); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	undo := func(id int64) *httptest.ResponseRecorder {
+		return serve(h, httptest.NewRequest(http.MethodDelete, path+"/completions/"+strconv.FormatInt(id, 10), nil))
+	}
+	get := func() itemResponse {
+		t.Helper()
+		return decodeItem(t, serve(h, httptest.NewRequest(http.MethodGet, path, nil)), http.StatusOK)
+	}
+
+	wantLast(created, "", 0)
+	first := record()
+	wantLast(first.Item, "2026-03-02", 0)
+
+	now = time.Date(2026, 3, 2, 14, 59, 0, 0, time.UTC) // 日本時間の3月2日23時59分
+	wantLast(get(), "2026-03-02", 0)
+	now = time.Date(2026, 3, 2, 15, 0, 0, 0, time.UTC) // 日本時間の3月3日0時
+	wantLast(get(), "2026-03-02", 1)
+
+	second, third := record(), record()
+	wantLast(third.Item, "2026-03-03", 0)
+	// 同じ日の以前の記録と、前の日の記録は、取り消しても残る。
+	wantLast(decodeItem(t, undo(third.ID), http.StatusOK), "2026-03-03", 0)
+	wantLast(decodeItem(t, undo(second.ID), http.StatusOK), "2026-03-02", 1)
+	if rec := undo(second.ID); rec.Code != http.StatusNotFound {
+		t.Fatalf("undo twice: status %d, want 404", rec.Code)
+	}
+	wantLast(decodeItem(t, undo(first.ID), http.StatusOK), "", 0)
+
+	// 無い項目と、数でないidは404。
+	for _, req := range []*http.Request{
+		httptest.NewRequest(http.MethodPost, "/api/items/9999/completions", nil),
+		httptest.NewRequest(http.MethodPost, "/api/items/abc/completions", nil),
+		httptest.NewRequest(http.MethodDelete, path+"/completions/abc", nil),
+	} {
+		if rec := serve(h, req); rec.Code != http.StatusNotFound {
+			t.Fatalf("%s %s: status %d, want 404", req.Method, req.URL.Path, rec.Code)
+		}
 	}
 }

@@ -13,7 +13,10 @@ const list = document.getElementById('item-list');
 const listEmpty = document.getElementById('list-empty');
 const listError = document.getElementById('list-error');
 const detailScreen = document.getElementById('detail-screen');
+const detailBack = document.getElementById('detail-back');
 const detailEdit = document.getElementById('detail-edit');
+const detailDone = document.getElementById('detail-done');
+const detailError = document.getElementById('detail-error');
 const detailIcon = document.getElementById('detail-icon');
 const detailTitle = document.getElementById('detail-title');
 const detailDescription = document.getElementById('detail-description');
@@ -44,6 +47,8 @@ let currentPath = null;
 let sending = false;
 // 登録・編集の画面で、送る先と、アイコンを選んでいないときに出すアイコンの元の項目。登録ではnull。
 let editingItem = null;
+// 今の詳細の画面で「やった」を押して作った記録のid。もう一度押すとこの記録だけを取り消す。無ければnull。
+let completionId = null;
 
 function showError(element, message) {
   element.textContent = message;
@@ -131,12 +136,18 @@ function formatInterval(item) {
   return `${item.interval_days}日ごと`;
 }
 
+// formatSchedule は周期と、一度でもやっていれば最後にやった日を返す。日数はサーバーが日本時間の日付で数えたものを使う。
+function formatSchedule(item) {
+  const interval = formatInterval(item);
+  return item.days_since_done === null ? interval : `${interval} (最後にやった:${item.days_since_done}日前)`;
+}
+
 function createListItem(item) {
   const title = document.createElement('div');
   title.textContent = item.title;
   const interval = document.createElement('div');
   interval.className = 'item-interval';
-  interval.textContent = formatInterval(item);
+  interval.textContent = formatSchedule(item);
   const text = document.createElement('div');
   text.className = 'item-text';
   text.append(title, interval);
@@ -170,6 +181,12 @@ function drawDetail(item) {
   detailDescription.textContent = item.description || '説明はありません';
   detailDescription.classList.toggle('field-empty', item.description === '');
   detailInterval.textContent = formatInterval(item);
+}
+
+// setCompletionId は取り消せる記録を切り替え、「やった」ボタンの文言を合わせる。
+function setCompletionId(id) {
+  completionId = id;
+  detailDone.textContent = id === null ? 'やった' : '記録しました(押すと取り消す)';
 }
 
 // drawFormIcon は、選んだ画像か、選んでいなければ今のアイコンを出す。
@@ -212,7 +229,8 @@ function prepareForm(item) {
 function setSending(value) {
   sending = value;
   submitButton.disabled = value;
-  formBack.classList.toggle('disabled', value);
+  detailDone.disabled = value;
+  [formBack, detailBack, detailEdit].forEach((link) => link.classList.toggle('disabled', value));
 }
 
 // showScreen は画面を1つだけ出す。focusTargetを渡すと、フォーカスをそこへ移す。
@@ -288,6 +306,9 @@ function openCurrentPath() {
   visit += 1;
   // 送信に成功して移ったときも、送信中に「戻る」で離れたときも、ここで送信中を解く。
   setSending(false);
+  // 画面を移ったら、前に押した「やった」は取り消せなくする。
+  setCompletionId(null);
+  showError(detailError, '');
 
   if (currentPath === '/') {
     openList(previousPath);
@@ -384,6 +405,44 @@ form.addEventListener('submit', async (event) => {
   } else {
     replacePath(detailPath);
   }
+});
+
+detailDone.addEventListener('click', async () => {
+  if (sending) return;
+  const thisVisit = visit;
+  const url = `${currentPath.replace(/^\/items\//, '/api/items/')}/completions`;
+  const focused = document.activeElement === detailDone;
+  const undoId = completionId;
+  showError(detailError, '');
+  setSending(true);
+  let item;
+  let newId = null;
+  let failure = null;
+  try {
+    if (undoId === null) {
+      ({ id: newId, item } = await request(url, { method: 'POST' }));
+    } else {
+      item = await request(`${url}/${undoId}`, { method: 'DELETE' });
+    }
+    knownItems.set(item.id, item);
+  } catch (error) {
+    failure = error;
+  }
+  if (thisVisit !== visit) {
+    // 送っている間にブラウザの「戻る」で離れていた。詳細には記録の結果を出していないので、一覧だけを出し直す。
+    if (failure === null && !listScreen.hidden) openCurrentPath();
+    return;
+  }
+  setSending(false);
+  if (failure === null) {
+    setCompletionId(newId);
+  } else {
+    // 記録がもう無ければ、取り消せたのと同じなので、押す前の状態に戻す。
+    if (undoId !== null && failure.status === 404) setCompletionId(null);
+    showError(detailError, failure.message);
+  }
+  // ボタンを無効にした間に外れたフォーカスを戻す。
+  if (focused) detailDone.focus({ preventScroll: true });
 });
 
 openCurrentPath();

@@ -41,16 +41,26 @@ var allowedIconTypes = map[string]bool{
 }
 
 // itemResponse は項目のJSON。icon_url はアイコンが無ければnull。
+// last_done_on(前回実施日)と days_since_done(前回実施日から今日までの日数)は、一度もやっていなければnull。
 type itemResponse struct {
-	ID           int64   `json:"id"`
-	Title        string  `json:"title"`
-	Description  string  `json:"description"`
-	IntervalDays int     `json:"interval_days"`
-	IconURL      *string `json:"icon_url"`
-	CreatedAt    string  `json:"created_at"`
+	ID            int64   `json:"id"`
+	Title         string  `json:"title"`
+	Description   string  `json:"description"`
+	IntervalDays  int     `json:"interval_days"`
+	IconURL       *string `json:"icon_url"`
+	CreatedAt     string  `json:"created_at"`
+	LastDoneOn    *string `json:"last_done_on"`
+	DaysSinceDone *int    `json:"days_since_done"`
 }
 
-func toItemResponse(it store.Item) itemResponse {
+// completionResponse は実施を記録したときのJSON。id は取り消しに使う記録のid、item は記録した後の項目。
+type completionResponse struct {
+	ID   int64        `json:"id"`
+	Item itemResponse `json:"item"`
+}
+
+// toItemResponse は項目をJSONの形にする。today は store.DateOf の返す今日の日付。
+func toItemResponse(it store.Item, today time.Time) itemResponse {
 	res := itemResponse{
 		ID:           it.ID,
 		Title:        it.Title,
@@ -62,12 +72,23 @@ func toItemResponse(it store.Item) itemResponse {
 		u := fmt.Sprintf("/api/items/%d/icon", it.ID)
 		res.IconURL = &u
 	}
+	if !it.LastDoneOn.IsZero() {
+		date := it.LastDoneOn.Format(time.DateOnly)
+		days := int(today.Sub(it.LastDoneOn) / (24 * time.Hour))
+		res.LastDoneOn, res.DaysSinceDone = &date, &days
+	}
 	return res
 }
 
 // itemHandler は項目のAPIを受け持つ。
 type itemHandler struct {
 	store *store.Store
+	now   func() time.Time // 今の時刻。テストで差し替える
+}
+
+// today は日本時間での今日の日付を返す。
+func (h *itemHandler) today() time.Time {
+	return store.DateOf(h.now())
 }
 
 // list は項目の一覧をJSONの配列で返す。1件も無ければ空の配列を返す。
@@ -78,9 +99,10 @@ func (h *itemHandler) list(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "一覧を読み込めませんでした")
 		return
 	}
+	today := h.today()
 	res := make([]itemResponse, 0, len(items))
 	for _, it := range items {
-		res = append(res, toItemResponse(it))
+		res = append(res, toItemResponse(it, today))
 	}
 	writeJSON(w, http.StatusOK, res)
 }
@@ -97,7 +119,7 @@ func (h *itemHandler) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "登録できませんでした")
 		return
 	}
-	writeJSON(w, http.StatusCreated, toItemResponse(it))
+	writeJSON(w, http.StatusCreated, toItemResponse(it, h.today()))
 }
 
 // get は項目を1件返す。無ければ404を返す。
@@ -116,7 +138,7 @@ func (h *itemHandler) get(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "項目を読み込めませんでした")
 		return
 	}
-	writeJSON(w, http.StatusOK, toItemResponse(it))
+	writeJSON(w, http.StatusOK, toItemResponse(it, h.today()))
 }
 
 // update は登録と同じ形のフォームで項目を更新し、更新した項目を返す。無ければ404を返す。
@@ -140,7 +162,51 @@ func (h *itemHandler) update(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "更新できませんでした")
 		return
 	}
-	writeJSON(w, http.StatusOK, toItemResponse(it))
+	writeJSON(w, http.StatusOK, toItemResponse(it, h.today()))
+}
+
+// addCompletion は項目を今日実施したと記録し、201で記録のidと記録した後の項目を返す。項目が無ければ404を返す。
+func (h *itemHandler) addCompletion(w http.ResponseWriter, r *http.Request) {
+	id, ok := readItemID(w, r)
+	if !ok {
+		return
+	}
+	today := h.today()
+	completionID, it, err := h.store.AddCompletion(r.Context(), id, today)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "項目が見つかりません")
+		return
+	}
+	if err != nil {
+		log.Printf("add completion of item %d: %v", id, err)
+		writeError(w, http.StatusInternalServerError, "記録できませんでした")
+		return
+	}
+	writeJSON(w, http.StatusCreated, completionResponse{ID: completionID, Item: toItemResponse(it, today)})
+}
+
+// deleteCompletion は実施の記録を1件取り消し、取り消した後の項目を返す。その項目に記録が無ければ404を返す。
+func (h *itemHandler) deleteCompletion(w http.ResponseWriter, r *http.Request) {
+	id, ok := readItemID(w, r)
+	if !ok {
+		return
+	}
+	completionID, err := strconv.ParseInt(r.PathValue("completionID"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "記録が見つかりません")
+		return
+	}
+	it, err := h.store.DeleteCompletion(r.Context(), id, completionID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "記録が見つかりません")
+		return
+	}
+	if err != nil {
+		log.Printf("delete completion %d of item %d: %v", completionID, id, err)
+		writeError(w, http.StatusInternalServerError, "記録を取り消せませんでした")
+		return
+	}
+	writeJSON(w, http.StatusOK, toItemResponse(it, h.today()))
 }
 
 // readItemID はパスの項目のidを読む。正の整数でなければ404を書き出してfalseを返す。

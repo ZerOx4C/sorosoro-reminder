@@ -25,10 +25,12 @@
 
   <section id="detail-screen" hidden>
     <div class="screen-header">
-      <a class="button" href="/" data-up>← リストへ戻る</a>
+      <a class="button" id="detail-back" href="/" data-up>← リストへ戻る</a>
       <a class="button" id="detail-edit">編集</a>
     </div>
     <h2 tabindex="-1">項目の詳細</h2>
+    <button type="button" id="detail-done"></button>
+    <p id="detail-error" class="error" role="alert" hidden></p>
     <div class="fields">
       <div class="field">
         <span class="field-name">アイコン</span>

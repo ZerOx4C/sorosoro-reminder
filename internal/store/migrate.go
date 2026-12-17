@@ -24,6 +24,16 @@ CREATE TABLE IF NOT EXISTS item_icons (
 );
 `,
 	`ALTER TABLE items ADD COLUMN description TEXT NOT NULL DEFAULT '';`,
+	// 実施の履歴。done_on は日本時間での日付(YYYY-MM-DD)で、同じ日に何件あってもよい。
+	// 消した記録のidを使い回すと、古い画面からの取り消しが別の記録を消すので、AUTOINCREMENT を付ける。
+	`
+CREATE TABLE item_completions (
+	id      INTEGER PRIMARY KEY AUTOINCREMENT,
+	item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+	done_on TEXT    NOT NULL
+);
+CREATE INDEX item_completions_item_id_done_on ON item_completions (item_id, done_on);
+`,
 }
 
 // migrate は、DBの版(PRAGMA user_version)より新しい migrations を順に当てる。
