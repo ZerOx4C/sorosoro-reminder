@@ -6,6 +6,8 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -50,11 +52,23 @@ func newMultipartRequest(t *testing.T, fields map[string]string, file *formFile)
 // newMultipartRequestTo は newMultipartRequest の、メソッドとパスを選べる版。
 func newMultipartRequestTo(t *testing.T, method, path string, fields map[string]string, file *formFile) *http.Request {
 	t.Helper()
+	values := url.Values{}
+	for k, v := range fields {
+		values.Set(k, v)
+	}
+	return newMultipartRequestValues(t, method, path, values, file)
+}
+
+// newMultipartRequestValues は newMultipartRequestTo の、同じ名前のフィールドを繰り返せる版。
+func newMultipartRequestValues(t *testing.T, method, path string, fields url.Values, file *formFile) *http.Request {
+	t.Helper()
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
-	for k, v := range fields {
-		if err := mw.WriteField(k, v); err != nil {
-			t.Fatal(err)
+	for k, vs := range fields {
+		for _, v := range vs {
+			if err := mw.WriteField(k, v); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	if file != nil {
@@ -188,6 +202,10 @@ func TestCreateItemValidation(t *testing.T) {
 		{"周期が小数", newMultipartRequest(t, with("interval_days", "1.5"), nil), http.StatusBadRequest},
 		{"周期が数でない", newMultipartRequest(t, with("interval_days", "abc"), nil), http.StatusBadRequest},
 		{"周期が大きすぎる", newMultipartRequest(t, with("interval_days", "36501"), nil), http.StatusBadRequest},
+		{"希望の曜日が範囲の外", newMultipartRequest(t, with("preferred_weekdays", "7"), nil), http.StatusBadRequest},
+		{"希望の曜日が負", newMultipartRequest(t, with("preferred_weekdays", "-1"), nil), http.StatusBadRequest},
+		{"希望の曜日が数でない", newMultipartRequest(t, with("preferred_weekdays", "mon"), nil), http.StatusBadRequest},
+		{"希望の曜日が空", newMultipartRequest(t, with("preferred_weekdays", ""), nil), http.StatusBadRequest},
 		{"アイコンが画像でない", newMultipartRequest(t, valid, &formFile{"a.txt", []byte("hello")}), http.StatusBadRequest},
 		{"アイコンがSVG", newMultipartRequest(t, valid, &formFile{"a.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`)}), http.StatusBadRequest},
 		{"アイコンが空", newMultipartRequest(t, valid, &formFile{"a.png", nil}), http.StatusBadRequest},
@@ -412,5 +430,54 @@ func TestCompletionAPI(t *testing.T) {
 		if rec := serve(h, req); rec.Code != http.StatusNotFound {
 			t.Fatalf("%s %s: status %d, want 404", req.Method, req.URL.Path, rec.Code)
 		}
+	}
+}
+
+// 希望の曜日を複数選んで登録でき、更新で置き換わり、送らなければ選択なしになることと、推奨実施日が内容に合わせて変わることを確かめる。
+func TestPreferredWeekdays(t *testing.T) {
+	now := time.Now()
+	h := newTestRouterAt(t, func() time.Time { return now })
+	form := func(days ...string) url.Values {
+		return url.Values{"title": {"フィルター"}, "interval_days": {"10"}, "preferred_weekdays": days}
+	}
+	want := func(it itemResponse, recommendedOn string, days ...time.Weekday) {
+		t.Helper()
+		if !slices.Equal(it.PreferredWeekdays, days) || it.RecommendedOn != recommendedOn {
+			t.Fatalf("item = %+v, want weekdays %v, recommended %s", it, days, recommendedOn)
+		}
+	}
+
+	created := decodeItem(t, serve(h, newMultipartRequestValues(t, http.MethodPost, "/api/items", form("6", "0", "6"), nil)), http.StatusCreated)
+	want(created, created.RecommendedOn, time.Sunday, time.Saturday)
+	path := "/api/items/" + strconv.FormatInt(created.ID, 10)
+
+	// 登録日は実際の時計で決まるので、決まった日付で確かめられるように、それより後の2100年3月1日(月曜)に実施した記録を足す。
+	now = time.Date(2100, 3, 1, 0, 0, 0, 0, time.UTC)
+	rec := serve(h, httptest.NewRequest(http.MethodPost, path+"/completions", nil))
+	var c completionResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &c); err != nil || rec.Code != http.StatusCreated {
+		t.Fatalf("record: status %d, err %v", rec.Code, err)
+	}
+	want(c.Item, "2100-03-07", time.Sunday, time.Saturday) // 予定日は3月11日(木曜)
+
+	update := func(days ...string) itemResponse {
+		t.Helper()
+		return decodeItem(t, serve(h, newMultipartRequestValues(t, http.MethodPut, path, form(days...), nil)), http.StatusOK)
+	}
+	want(update("2", "3"), "2100-03-10", time.Tuesday, time.Wednesday)
+	if rec := serve(h, newMultipartRequestValues(t, http.MethodPut, path, form("1", "7"), nil)); rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid weekday: status %d, want 400", rec.Code)
+	}
+	want(decodeItem(t, serve(h, httptest.NewRequest(http.MethodGet, path, nil)), http.StatusOK), "2100-03-10", time.Tuesday, time.Wednesday)
+
+	// 取り消すと未実施に戻り、予定日はとうに過ぎているので、今日以降の希望曜日になる。
+	want(decodeItem(t, serve(h, httptest.NewRequest(http.MethodDelete, path+"/completions/"+strconv.FormatInt(c.ID, 10), nil)), http.StatusOK),
+		"2100-03-02", time.Tuesday, time.Wednesday)
+
+	// 送らなければ選択なしになり、JSONではnullではなく空の配列になる。
+	want(update(), "2100-03-01")
+	rec = serve(h, httptest.NewRequest(http.MethodGet, "/api/items", nil))
+	if !strings.Contains(rec.Body.String(), `"preferred_weekdays":[]`) || !strings.Contains(rec.Body.String(), `"recommended_on":"2100-03-01"`) {
+		t.Fatalf("list body %s", rec.Body.String())
 	}
 }

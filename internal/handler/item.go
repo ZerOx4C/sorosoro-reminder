@@ -20,7 +20,7 @@ import (
 const (
 	// maxIconSize はアイコン画像の上限(2MiB)。
 	maxIconSize = 2 << 20
-	// maxFormOverhead は、登録・更新のリクエスト全体の上限を決めるときにアイコン画像の上限へ足す分。タイトル・説明・周期、multipartの区切りに使う。
+	// maxFormOverhead は、登録・更新のリクエスト全体の上限を決めるときにアイコン画像の上限へ足す分。タイトル・説明・周期・希望の曜日、multipartの区切りに使う。
 	// 説明は上限の2000文字でも、UTF-8で最大8KB(1文字4バイト)なので収まる。
 	maxFormOverhead = 64 << 10
 	// maxTitleLength はタイトルの文字数の上限。
@@ -42,15 +42,18 @@ var allowedIconTypes = map[string]bool{
 
 // itemResponse は項目のJSON。icon_url はアイコンが無ければnull。
 // last_done_on(前回実施日)と days_since_done(前回実施日から今日までの日数)は、一度もやっていなければnull。
+// preferred_weekdays は希望の曜日(日曜が0、土曜が6)を小さい順に並べた配列で、選択なしなら空。recommended_on は推奨実施日。
 type itemResponse struct {
-	ID            int64   `json:"id"`
-	Title         string  `json:"title"`
-	Description   string  `json:"description"`
-	IntervalDays  int     `json:"interval_days"`
-	IconURL       *string `json:"icon_url"`
-	CreatedAt     string  `json:"created_at"`
-	LastDoneOn    *string `json:"last_done_on"`
-	DaysSinceDone *int    `json:"days_since_done"`
+	ID                int64          `json:"id"`
+	Title             string         `json:"title"`
+	Description       string         `json:"description"`
+	IntervalDays      int            `json:"interval_days"`
+	PreferredWeekdays []time.Weekday `json:"preferred_weekdays"`
+	IconURL           *string        `json:"icon_url"`
+	CreatedAt         string         `json:"created_at"`
+	LastDoneOn        *string        `json:"last_done_on"`
+	DaysSinceDone     *int           `json:"days_since_done"`
+	RecommendedOn     string         `json:"recommended_on"`
 }
 
 // completionResponse は実施を記録したときのJSON。id は取り消しに使う記録のid、item は記録した後の項目。
@@ -62,11 +65,18 @@ type completionResponse struct {
 // toItemResponse は項目をJSONの形にする。today は store.DateOf の返す今日の日付。
 func toItemResponse(it store.Item, today time.Time) itemResponse {
 	res := itemResponse{
-		ID:           it.ID,
-		Title:        it.Title,
-		Description:  it.Description,
-		IntervalDays: it.IntervalDays,
-		CreatedAt:    it.CreatedAt.Format(time.RFC3339),
+		ID:                it.ID,
+		Title:             it.Title,
+		Description:       it.Description,
+		IntervalDays:      it.IntervalDays,
+		PreferredWeekdays: []time.Weekday{},
+		CreatedAt:         it.CreatedAt.Format(time.RFC3339),
+		RecommendedOn:     it.RecommendedOn(today).Format(time.DateOnly),
+	}
+	for d := time.Sunday; d <= time.Saturday; d++ {
+		if it.PreferredWeekdays.Has(d) {
+			res.PreferredWeekdays = append(res.PreferredWeekdays, d)
+		}
 	}
 	if it.HasIcon {
 		u := fmt.Sprintf("/api/items/%d/icon", it.ID)
@@ -142,7 +152,7 @@ func (h *itemHandler) get(w http.ResponseWriter, r *http.Request) {
 }
 
 // update は登録と同じ形のフォームで項目を更新し、更新した項目を返す。無ければ404を返す。
-// タイトル・説明・周期は送られた値に置き換え(説明が無ければ空にする)、アイコンは送られたときだけ差し替える。
+// タイトル・説明・周期・希望の曜日は送られた値に置き換え(説明が無ければ空、希望の曜日が無ければ選択なしにする)、アイコンは送られたときだけ差し替える。
 func (h *itemHandler) update(w http.ResponseWriter, r *http.Request) {
 	id, ok := readItemID(w, r)
 	if !ok {
@@ -220,7 +230,8 @@ func readItemID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 }
 
 // readItemForm は登録と更新で共通のmultipart/form-dataを読み、入力を確かめる。不正なときはエラーを書き出してfalseを返す。
-// フィールドは title(必須)、description(任意、改行可)、interval_days(必須、1以上の整数)、icon(任意、画像ファイル)。
+// フィールドは title(必須)、description(任意、改行可)、interval_days(必須、1以上の整数)、
+// preferred_weekdays(任意、0から6の整数で日曜が0。複数選ぶときは同じ名前で繰り返す)、icon(任意、画像ファイル)。
 func readItemForm(w http.ResponseWriter, r *http.Request) (store.ItemInput, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxIconSize+maxFormOverhead)
 	// メモリに置く上限をリクエスト全体の上限と同じにし、一時ファイルを作らない。
@@ -265,13 +276,29 @@ func readItemForm(w http.ResponseWriter, r *http.Request) (store.ItemInput, bool
 		return store.ItemInput{}, false
 	}
 
+	var weekdays store.Weekdays
+	for _, v := range r.PostForm["preferred_weekdays"] {
+		d, err := strconv.Atoi(v)
+		if err != nil || d < int(time.Sunday) || d > int(time.Saturday) {
+			writeError(w, http.StatusBadRequest, "希望の曜日の値が不正です")
+			return store.ItemInput{}, false
+		}
+		weekdays = weekdays.With(time.Weekday(d))
+	}
+
 	icon, status, msg := readIcon(r)
 	if status != 0 {
 		writeError(w, status, msg)
 		return store.ItemInput{}, false
 	}
 
-	return store.ItemInput{Title: title, Description: description, IntervalDays: intervalDays, Icon: icon}, true
+	return store.ItemInput{
+		Title:             title,
+		Description:       description,
+		IntervalDays:      intervalDays,
+		PreferredWeekdays: weekdays,
+		Icon:              icon,
+	}, true
 }
 
 // readIcon はフォームの icon を読み、画像の種類とサイズを確かめる。

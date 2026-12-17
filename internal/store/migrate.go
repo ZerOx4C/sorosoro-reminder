@@ -34,6 +34,8 @@ CREATE TABLE item_completions (
 );
 CREATE INDEX item_completions_item_id_done_on ON item_completions (item_id, done_on);
 `,
+	// 希望の曜日。Weekdays の値をそのまま入れる。0は選択なし。
+	`ALTER TABLE items ADD COLUMN preferred_weekdays INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // migrate は、DBの版(PRAGMA user_version)より新しい migrations を順に当てる。

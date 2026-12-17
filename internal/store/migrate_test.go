@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // unversionedSchema は、版を記録する前のプログラムが作っていた表の定義。migrations から作らず、当時のまま残す。
@@ -45,7 +46,7 @@ func dbVersion(t *testing.T, s *Store) int {
 	return v
 }
 
-// 版を記録する前のDBを開くと、項目とアイコンが残って説明が空になり、開き直しても変わらないことを確かめる。
+// 版を記録する前のDBを開くと、項目とアイコンが残って説明が空、希望の曜日が選択なしになり、開き直しても変わらないことを確かめる。
 func TestOpenMigratesUnversionedDB(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -55,7 +56,7 @@ func TestOpenMigratesUnversionedDB(t *testing.T) {
 		(3, 'エアコンのフィルター', 30, '2026-01-02T03:04:05Z'), (7, '浄水器', 90, '2026-02-03T04:05:06Z')`)
 	execRaw(t, dir, "INSERT INTO item_icons (item_id, content_type, data) VALUES (3, 'image/png', ?)", iconData)
 
-	wantDescription := ""
+	wantDescription, wantWeekdays := "", Weekdays(0)
 	for i := range 3 {
 		s, err := Open(dir)
 		if err != nil {
@@ -73,10 +74,10 @@ func TestOpenMigratesUnversionedDB(t *testing.T) {
 		}
 		a, b := items[0], items[1]
 		if a.ID != 3 || a.Title != "エアコンのフィルター" || a.IntervalDays != 30 || !a.HasIcon ||
-			a.Description != wantDescription || a.CreatedAt.Format("2006-01-02T15:04:05Z") != "2026-01-02T03:04:05Z" {
+			a.Description != wantDescription || a.PreferredWeekdays != wantWeekdays || a.CreatedAt.Format("2006-01-02T15:04:05Z") != "2026-01-02T03:04:05Z" {
 			t.Fatalf("open #%d: items[0] = %+v", i+1, a)
 		}
-		if b.ID != 7 || b.Title != "浄水器" || b.IntervalDays != 90 || b.HasIcon || b.Description != "" {
+		if b.ID != 7 || b.Title != "浄水器" || b.IntervalDays != 90 || b.HasIcon || b.Description != "" || b.PreferredWeekdays != 0 {
 			t.Fatalf("open #%d: items[1] = %+v", i+1, b)
 		}
 		icon, err := s.GetIcon(ctx, 3)
@@ -84,14 +85,39 @@ func TestOpenMigratesUnversionedDB(t *testing.T) {
 			t.Fatalf("open #%d: icon = %+v, err = %v", i+1, icon, err)
 		}
 
-		// 移行した後に書いた説明が、次に開いたときも残ることを確かめる。
-		wantDescription = "型番: A-1\n2枚入り"
-		if _, err := s.UpdateItem(ctx, 3, ItemInput{Title: a.Title, Description: wantDescription, IntervalDays: 30}); err != nil {
+		// 移行した後に書いた説明と希望の曜日が、次に開いたときも残ることを確かめる。
+		wantDescription, wantWeekdays = "型番: A-1\n2枚入り", Weekdays(0).With(time.Sunday).With(time.Saturday)
+		if _, err := s.UpdateItem(ctx, 3, ItemInput{Title: a.Title, Description: wantDescription, IntervalDays: 30, PreferredWeekdays: wantWeekdays}); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.Close(); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// 希望の曜日を足す前の版のDBを開くと、項目と実施の記録が残り、希望の曜日が選択なしになることを確かめる。
+func TestOpenMigratesDBWithoutWeekdays(t *testing.T) {
+	dir := t.TempDir()
+	for _, stmt := range migrations[:3] {
+		execRaw(t, dir, stmt)
+	}
+	execRaw(t, dir, `INSERT INTO items (id, title, description, interval_days, created_at) VALUES (3, 'フィルター', '2枚入り', 30, '2026-01-02T03:04:05Z')`)
+	execRaw(t, dir, "INSERT INTO item_completions (item_id, done_on) VALUES (3, '2026-03-01')")
+	execRaw(t, dir, "PRAGMA user_version = 3")
+
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	it, err := s.GetItem(context.Background(), 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it.Title != "フィルター" || it.Description != "2枚入り" || it.IntervalDays != 30 || it.PreferredWeekdays != 0 ||
+		it.LastDoneOn.Format(time.DateOnly) != "2026-03-01" {
+		t.Fatalf("item = %+v", it)
 	}
 }
 

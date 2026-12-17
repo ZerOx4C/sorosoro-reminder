@@ -21,6 +21,7 @@ const detailIcon = document.getElementById('detail-icon');
 const detailTitle = document.getElementById('detail-title');
 const detailDescription = document.getElementById('detail-description');
 const detailInterval = document.getElementById('detail-interval');
+const detailRecommended = document.getElementById('detail-recommended');
 const formScreen = document.getElementById('form-screen');
 const form = document.getElementById('item-form');
 const formBack = document.getElementById('form-back');
@@ -142,15 +143,25 @@ function formatSchedule(item) {
   return item.days_since_done === null ? interval : `${interval} (最後にやった:${item.days_since_done}日前)`;
 }
 
+// formatRecommended は推奨実施日を曜日付きの文字列にする。日付はサーバーが決めたもので、端末の時刻帯でずれないようにUTCの日付として読み書きする。
+function formatRecommended(item) {
+  return new Date(`${item.recommended_on}T00:00:00Z`).toLocaleDateString('ja-JP', {
+    timeZone: 'UTC', year: 'numeric', month: 'numeric', day: 'numeric', weekday: 'short',
+  });
+}
+
 function createListItem(item) {
   const title = document.createElement('div');
   title.textContent = item.title;
   const interval = document.createElement('div');
-  interval.className = 'item-interval';
+  interval.className = 'item-schedule';
   interval.textContent = formatSchedule(item);
+  const recommended = document.createElement('div');
+  recommended.className = 'item-schedule';
+  recommended.textContent = `推奨実施日:${formatRecommended(item)}`;
   const text = document.createElement('div');
   text.className = 'item-text';
-  text.append(title, interval);
+  text.append(title, interval, recommended);
 
   const link = document.createElement('a');
   link.href = `/items/${item.id}`;
@@ -181,6 +192,7 @@ function drawDetail(item) {
   detailDescription.textContent = item.description || '説明はありません';
   detailDescription.classList.toggle('field-empty', item.description === '');
   detailInterval.textContent = formatInterval(item);
+  detailRecommended.textContent = formatRecommended(item);
 }
 
 // setCompletionId は取り消せる記録を切り替え、「やった」ボタンの文言を合わせる。
@@ -215,6 +227,9 @@ function prepareForm(item) {
     form.elements.title.value = item.title;
     form.elements.description.value = item.description;
     form.elements.interval_days.value = item.interval_days;
+    form.elements.preferred_weekdays.forEach((box) => {
+      box.checked = item.preferred_weekdays.includes(Number(box.value));
+    });
   }
   formHeading.textContent = item ? '項目を編集' : '項目を登録';
   formIconName.textContent = item ? 'アイコン(選ばなければ今のまま)' : 'アイコン(任意)';
@@ -410,7 +425,8 @@ form.addEventListener('submit', async (event) => {
 detailDone.addEventListener('click', async () => {
   if (sending) return;
   const thisVisit = visit;
-  const url = `${currentPath.replace(/^\/items\//, '/api/items/')}/completions`;
+  const path = currentPath;
+  const url = `${path.replace(/^\/items\//, '/api/items/')}/completions`;
   const focused = document.activeElement === detailDone;
   const undoId = completionId;
   showError(detailError, '');
@@ -429,13 +445,20 @@ detailDone.addEventListener('click', async () => {
     failure = error;
   }
   if (thisVisit !== visit) {
-    // 送っている間にブラウザの「戻る」で離れていた。詳細には記録の結果を出していないので、一覧だけを出し直す。
-    if (failure === null && !listScreen.hidden) openCurrentPath();
+    // 送っている間にブラウザの「戻る」で離れていた。離れた先が一覧か同じ項目の詳細なら、結果が見えるように出し直す。
+    if (failure !== null) return;
+    if (!listScreen.hidden) {
+      openCurrentPath();
+    } else if (!detailScreen.hidden && currentPath === path) {
+      // 画面を開き直すと、戻った後に押した「やった」を取り消せなくなるので、内容だけを出し直す。
+      drawDetail(item);
+    }
     return;
   }
   setSending(false);
   if (failure === null) {
     setCompletionId(newId);
+    drawDetail(item);
   } else {
     // 記録がもう無ければ、取り消せたのと同じなので、押す前の状態に戻す。
     if (undoId !== null && failure.status === 404) setCompletionId(null);

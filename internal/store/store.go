@@ -27,22 +27,67 @@ type Store struct {
 
 // Item は項目1件。
 type Item struct {
-	ID           int64
-	Title        string
-	Description  string // 任意。無ければ空
-	IntervalDays int
-	HasIcon      bool
-	CreatedAt    time.Time
-	LastDoneOn   time.Time // 前回実施日(DateOf と同じ形の日付)。一度もやっていなければゼロ値
+	ID                int64
+	Title             string
+	Description       string // 任意。無ければ空
+	IntervalDays      int
+	PreferredWeekdays Weekdays // 希望の曜日
+	HasIcon           bool
+	CreatedAt         time.Time
+	LastDoneOn        time.Time // 前回実施日(DateOf と同じ形の日付)。一度もやっていなければゼロ値
 }
 
-// nextDueOn は次の実施時期を返す。前回実施日(一度もやっていなければ登録日)に周期の日数を足した日とする。
-func (it Item) nextDueOn() time.Time {
-	base := it.LastDoneOn
-	if base.IsZero() {
-		base = DateOf(it.CreatedAt)
+// Weekdays は曜日の集まり。曜日dを含むとき、下からd番目(time.Weekday の値。日曜が0)のビットが1になる。0は選択なし。
+type Weekdays uint8
+
+// With は曜日dを足した集まりを返す。
+func (w Weekdays) With(d time.Weekday) Weekdays {
+	return w | 1<<d
+}
+
+// Has は曜日dを含むかどうかを返す。
+func (w Weekdays) Has(d time.Weekday) bool {
+	return w&(1<<d) != 0
+}
+
+// baseOn は周期を数え始める日を返す。前回実施日か、一度もやっていなければ登録日とする。
+func (it Item) baseOn() time.Time {
+	if it.LastDoneOn.IsZero() {
+		return DateOf(it.CreatedAt)
 	}
-	return base.AddDate(0, 0, it.IntervalDays)
+	return it.LastDoneOn
+}
+
+// nextDueOn は次の実施予定日を返す。前回実施日(一度もやっていなければ登録日)に周期の日数を足した日とする。
+func (it Item) nextDueOn() time.Time {
+	return it.baseOn().AddDate(0, 0, it.IntervalDays)
+}
+
+// RecommendedOn は推奨実施日を返す。today は DateOf の返す今日の日付。
+// 前回実施日(一度もやっていなければ登録日)より後で次の実施予定日以前の、最も遅い希望曜日の日とし、無ければ予定日とする。
+// その日が今日より前なら、予定日を越えても、今日以降で最も近い希望曜日の日とする。希望の曜日が無ければ、どの曜日でもよいとみなす。
+func (it Item) RecommendedOn(today time.Time) time.Time {
+	matches := func(d time.Time) bool {
+		return it.PreferredWeekdays == 0 || it.PreferredWeekdays.Has(d.Weekday())
+	}
+	base, due := it.baseOn(), it.nextDueOn()
+	recommended := due
+	// どの曜日も7日のうちに1度は来るので、調べるのは7日分で足りる。
+	for i := range 7 {
+		if d := due.AddDate(0, 0, -i); d.After(base) && matches(d) {
+			recommended = d
+			break
+		}
+	}
+	if !recommended.Before(today) {
+		return recommended
+	}
+	for i := range 7 {
+		if d := today.AddDate(0, 0, i); matches(d) {
+			return d
+		}
+	}
+	return today
 }
 
 // jst は日付を決める基準の日本時間。実行するイメージにはタイムゾーンの情報が無いので、time.LoadLocation を使わず固定の時差で作る。
@@ -56,10 +101,11 @@ func DateOf(t time.Time) time.Time {
 
 // ItemInput は項目の登録と更新で受け取る値。Icon がnilのときの扱いは CreateItem と UpdateItem で異なる。
 type ItemInput struct {
-	Title        string
-	Description  string
-	IntervalDays int
-	Icon         *Icon
+	Title             string
+	Description       string
+	IntervalDays      int
+	PreferredWeekdays Weekdays
+	Icon              *Icon
 }
 
 // Icon はアイコン画像。ContentType は画像の中身から判定したMIMEタイプ。
@@ -108,8 +154,8 @@ func (s *Store) CreateItem(ctx context.Context, in ItemInput) (Item, error) {
 	defer tx.Rollback()
 
 	res, err := tx.ExecContext(ctx,
-		"INSERT INTO items (title, description, interval_days, created_at) VALUES (?, ?, ?, ?)",
-		in.Title, in.Description, in.IntervalDays, createdAt.Format(time.RFC3339),
+		"INSERT INTO items (title, description, interval_days, preferred_weekdays, created_at) VALUES (?, ?, ?, ?, ?)",
+		in.Title, in.Description, in.IntervalDays, in.PreferredWeekdays, createdAt.Format(time.RFC3339),
 	)
 	if err != nil {
 		return Item{}, fmt.Errorf("insert item: %w", err)
@@ -128,16 +174,17 @@ func (s *Store) CreateItem(ctx context.Context, in ItemInput) (Item, error) {
 	}
 
 	return Item{
-		ID:           id,
-		Title:        in.Title,
-		Description:  in.Description,
-		IntervalDays: in.IntervalDays,
-		HasIcon:      in.Icon != nil,
-		CreatedAt:    createdAt,
+		ID:                id,
+		Title:             in.Title,
+		Description:       in.Description,
+		IntervalDays:      in.IntervalDays,
+		PreferredWeekdays: in.PreferredWeekdays,
+		HasIcon:           in.Icon != nil,
+		CreatedAt:         createdAt,
 	}, nil
 }
 
-// UpdateItem は項目のタイトル・説明・周期を in の値に置き換え、更新した項目を返す。
+// UpdateItem は項目のタイトル・説明・周期・希望の曜日を in の値に置き換え、更新した項目を返す。
 // in.Icon がnilなら今のアイコンを残す。項目が無ければ ErrNotFound を返す。
 func (s *Store) UpdateItem(ctx context.Context, id int64, in ItemInput) (Item, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -147,8 +194,8 @@ func (s *Store) UpdateItem(ctx context.Context, id int64, in ItemInput) (Item, e
 	defer tx.Rollback()
 
 	res, err := tx.ExecContext(ctx,
-		"UPDATE items SET title = ?, description = ?, interval_days = ? WHERE id = ?",
-		in.Title, in.Description, in.IntervalDays, id,
+		"UPDATE items SET title = ?, description = ?, interval_days = ?, preferred_weekdays = ? WHERE id = ?",
+		in.Title, in.Description, in.IntervalDays, in.PreferredWeekdays, id,
 	)
 	if err != nil {
 		return Item{}, fmt.Errorf("update item: %w", err)
@@ -189,7 +236,7 @@ func putIcon(ctx context.Context, tx *sql.Tx, itemID int64, icon *Icon) error {
 
 // selectItems は項目を読み出す問い合わせの共通部分。列の並びは scanItem と合わせる。
 const selectItems = `
-	SELECT i.id, i.title, i.description, i.interval_days, i.created_at,
+	SELECT i.id, i.title, i.description, i.interval_days, i.preferred_weekdays, i.created_at,
 	       EXISTS (SELECT 1 FROM item_icons c WHERE c.item_id = i.id),
 	       (SELECT MAX(d.done_on) FROM item_completions d WHERE d.item_id = i.id)
 	FROM items i`
@@ -199,7 +246,7 @@ func scanItem(row interface{ Scan(...any) error }) (Item, error) {
 	var it Item
 	var createdAt string
 	var lastDoneOn sql.NullString
-	err := row.Scan(&it.ID, &it.Title, &it.Description, &it.IntervalDays, &createdAt, &it.HasIcon, &lastDoneOn)
+	err := row.Scan(&it.ID, &it.Title, &it.Description, &it.IntervalDays, &it.PreferredWeekdays, &createdAt, &it.HasIcon, &lastDoneOn)
 	if err != nil {
 		return Item{}, fmt.Errorf("scan item: %w", err)
 	}

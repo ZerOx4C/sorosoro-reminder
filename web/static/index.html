@@ -48,6 +48,10 @@
         <span class="field-name">周期</span>
         <div id="detail-interval" class="field-value"></div>
       </div>
+      <div class="field">
+        <span class="field-name">推奨実施日</span>
+        <div id="detail-recommended" class="field-value"></div>
+      </div>
     </div>
   </section>
 
@@ -81,6 +85,19 @@
           <span class="field-name">周期(日数)</span>
           <input type="number" name="interval_days" min="1" step="1" inputmode="numeric" autocomplete="off">
         </label>
+        <div class="field" role="group" aria-labelledby="form-weekdays-name">
+          <span class="field-name" id="form-weekdays-name">希望の曜日(任意・複数可)</span>
+          <!-- 値はGoの time.Weekday と同じで、日曜が0。 -->
+          <div class="weekdays">
+            <label><input type="checkbox" name="preferred_weekdays" value="0">日</label>
+            <label><input type="checkbox" name="preferred_weekdays" value="1">月</label>
+            <label><input type="checkbox" name="preferred_weekdays" value="2">火</label>
+            <label><input type="checkbox" name="preferred_weekdays" value="3">水</label>
+            <label><input type="checkbox" name="preferred_weekdays" value="4">木</label>
+            <label><input type="checkbox" name="preferred_weekdays" value="5">金</label>
+            <label><input type="checkbox" name="preferred_weekdays" value="6">土</label>
+          </div>
+        </div>
       </div>
     </form>
   </section>
