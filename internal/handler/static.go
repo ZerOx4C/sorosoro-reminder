@@ -55,6 +55,16 @@ func staticHandler(fsys fs.FS, etags map[string]string) http.Handler {
 	})
 }
 
+// indexHandler は、どのパスにも「/」と同じ応答(index.html)を返す。staticにはstaticHandlerを渡す。
+// 画面のURLを直接開いたときや再読み込みしたときに使う。
+func indexHandler(static http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r = r.Clone(r.Context())
+		r.URL.Path = "/"
+		static.ServeHTTP(w, r)
+	})
+}
+
 // etagKey はURLのパスを、StaticETagsのキー(fs.FS上のパス)に直す。
 // 末尾が「/」のパスにはhttp.FileServerがそのフォルダのindex.htmlを返すので、index.htmlのキーにする。
 func etagKey(urlPath string) string {

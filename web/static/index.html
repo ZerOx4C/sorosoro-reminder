@@ -4,47 +4,92 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>sorosoro-reminder</title>
-<link rel="stylesheet" href="style.css">
-<script src="app.js" defer></script>
+<!-- /items/… のURLでもこのファイルが返るので、読み込むファイルは「/」から書く。 -->
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
 </head>
 <body>
 <h1>sorosoro-reminder</h1>
 
-<section>
-  <h2>項目の一覧</h2>
-  <p id="list-error" class="error" role="alert" hidden></p>
-  <ul id="item-list">
-    <!-- 追加用のパネル。一覧を読み直しても残し、項目はこの後ろに並べる。 -->
-    <li class="add-panel"><button type="button" id="add-item-button" aria-haspopup="dialog">+ 追加</button></li>
-  </ul>
-  <p id="list-empty" hidden>項目はまだありません。</p>
-</section>
+<!-- 画面ごとの部分。app.jsがURLに合う1つだけを出す。見出しは、画面を切り替えたときにフォーカスを移す先にする。 -->
+<main>
+  <section id="list-screen" hidden>
+    <h2 tabindex="-1">項目の一覧</h2>
+    <p id="list-error" class="error" role="alert" hidden></p>
+    <ul id="item-list">
+      <!-- 追加用のパネル。一覧を読み直しても残し、項目はこの後ろに並べる。 -->
+      <li class="add-panel"><a href="/items/new">+ 追加</a></li>
+    </ul>
+    <p id="list-empty" hidden>項目はまだありません。</p>
+  </section>
 
-<!-- 中身を.dialog-innerで覆い、dialog自身が押されたら外側のタップとみなせるようにする。 -->
-<dialog id="item-dialog" aria-labelledby="item-dialog-title">
-  <div class="dialog-inner">
-    <div class="dialog-header">
-      <h2 id="item-dialog-title">項目を登録</h2>
-      <button type="button" id="item-dialog-close" aria-label="閉じる" title="閉じる">×</button>
+  <section id="detail-screen" hidden>
+    <div class="screen-header">
+      <a class="button" href="/" data-up>← リストへ戻る</a>
+      <a class="button" id="detail-edit">編集</a>
     </div>
+    <h2 tabindex="-1">項目の詳細</h2>
+    <div class="fields">
+      <div class="field">
+        <span class="field-name">アイコン</span>
+        <div id="detail-icon" class="icon-slot"></div>
+      </div>
+      <div class="field">
+        <span class="field-name">タイトル</span>
+        <div id="detail-title" class="field-value"></div>
+      </div>
+      <div class="field">
+        <span class="field-name">説明</span>
+        <div id="detail-description" class="field-value"></div>
+      </div>
+      <div class="field">
+        <span class="field-name">周期</span>
+        <div id="detail-interval" class="field-value"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 登録と編集で共通の画面。 -->
+  <section id="form-screen" hidden>
     <!-- 入力のチェックはサーバーに任せ、返ったメッセージを出すので、novalidateにする。 -->
     <form id="item-form" novalidate>
-      <label>
-        タイトル
-        <input type="text" name="title" autocomplete="off">
-      </label>
-      <label>
-        周期(日数)
-        <input type="number" name="interval_days" min="1" step="1" inputmode="numeric">
-      </label>
-      <label>
-        アイコン画像(任意)
-        <input type="file" name="icon" accept="image/*">
-      </label>
+      <div class="screen-header">
+        <a class="button" id="form-back" data-up></a>
+        <button type="submit"></button>
+      </div>
+      <h2 id="form-heading" tabindex="-1"></h2>
       <p id="form-error" class="error" role="alert" hidden></p>
-      <button type="submit">登録</button>
+      <div class="fields">
+        <label class="field">
+          <span class="field-name" id="form-icon-name"></span>
+          <span class="icon-row">
+            <span id="form-icon" class="icon-slot"></span>
+            <input type="file" name="icon" accept="image/*">
+          </span>
+        </label>
+        <label class="field">
+          <span class="field-name">タイトル</span>
+          <input type="text" name="title" autocomplete="off">
+        </label>
+        <label class="field">
+          <span class="field-name">説明(任意)</span>
+          <textarea name="description" rows="6" autocomplete="off"></textarea>
+        </label>
+        <label class="field">
+          <span class="field-name">周期(日数)</span>
+          <input type="number" name="interval_days" min="1" step="1" inputmode="numeric" autocomplete="off">
+        </label>
+      </div>
     </form>
-  </div>
-</dialog>
+  </section>
+
+  <!-- 項目の読み込み中と、項目を出せないとき。 -->
+  <section id="message-screen" hidden>
+    <div class="screen-header">
+      <a class="button" href="/" data-up>← リストへ戻る</a>
+    </div>
+    <h2 id="message" tabindex="-1"></h2>
+  </section>
+</main>
 </body>
 </html>

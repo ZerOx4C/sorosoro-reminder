@@ -45,3 +45,32 @@ func TestStaticHandlerETag(t *testing.T) {
 		}
 	}
 }
+
+// 画面のURLではindex.htmlをETag付きで返し、それ以外の無いパスでは404を返すことを確かめる。
+func TestRouterScreenPaths(t *testing.T) {
+	const index = "<!DOCTYPE html>"
+	fsys := fstest.MapFS{"index.html": {Data: []byte(index)}}
+	etags, err := StaticETags(fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := NewRouter(fsys, etags, nil)
+
+	for _, p := range []string{"/", "/items/new", "/items/1", "/items/1/edit", "/items/abc", "/items/index.html"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
+		if rec.Code != http.StatusOK || rec.Body.String() != index {
+			t.Errorf("%s: status %d, body %q", p, rec.Code, rec.Body.String())
+		}
+		if got := rec.Header().Get("ETag"); got != etags["index.html"] {
+			t.Errorf("%s: ETag %q", p, got)
+		}
+	}
+	for _, p := range []string{"/none", "/items", "/items/1/none", "/none.js"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s: status %d, want 404", p, rec.Code)
+		}
+	}
+}

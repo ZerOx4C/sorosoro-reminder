@@ -5,22 +5,52 @@ const MAX_ICON_SIZE = 2 * 1024 * 1024;
 // 上限を超える画像を縮小するときの、長辺の長さ。PNGにしても上限を超えない大きさにする。
 const SHRUNK_ICON_SIDE = 512;
 
-const addButton = document.getElementById('add-item-button');
-const dialog = document.getElementById('item-dialog');
-const closeButton = document.getElementById('item-dialog-close');
-const form = document.getElementById('item-form');
-const submitButton = form.querySelector('button[type="submit"]');
-const formError = document.getElementById('form-error');
+const APP_NAME = document.title;
+
+const screens = document.querySelectorAll('main > section');
+const listScreen = document.getElementById('list-screen');
 const list = document.getElementById('item-list');
 const listEmpty = document.getElementById('list-empty');
 const listError = document.getElementById('list-error');
+const detailScreen = document.getElementById('detail-screen');
+const detailEdit = document.getElementById('detail-edit');
+const detailIcon = document.getElementById('detail-icon');
+const detailTitle = document.getElementById('detail-title');
+const detailDescription = document.getElementById('detail-description');
+const detailInterval = document.getElementById('detail-interval');
+const formScreen = document.getElementById('form-screen');
+const form = document.getElementById('item-form');
+const formBack = document.getElementById('form-back');
+const formHeading = document.getElementById('form-heading');
+const formIcon = document.getElementById('form-icon');
+const formIconName = document.getElementById('form-icon-name');
+const formError = document.getElementById('form-error');
+const submitButton = form.querySelector('button[type="submit"]');
+const messageScreen = document.getElementById('message-screen');
+const message = document.getElementById('message');
+
+// 読み込んだ項目(idがキー)。画面を切り替えた直後に、サーバーの応答を待たずに出すために使う。
+const knownItems = new Map();
+// 一覧を1度でも読み込んだか。falseの間、knownItemsには一部の項目しか入っていない。
+let listLoaded = false;
+// この画面を開いてから更新した項目の、更新の時刻(idがキー)。アイコンのURLに付ける。
+const updatedAt = new Map();
+
+// 画面を切り替えた回数。応答を待つ間に別の画面へ移ったことを見分ける。
+let visit = 0;
+// 今出している画面のパス。
+let currentPath = null;
+// 送っている間はtrue。
+let sending = false;
+// 登録・編集の画面で、送る先と、アイコンを選んでいないときに出すアイコンの元の項目。登録ではnull。
+let editingItem = null;
 
 function showError(element, message) {
   element.textContent = message;
   element.hidden = message === '';
 }
 
-// request はAPIを呼び、応答のJSONを返す。失敗したら、画面に出すメッセージを持つ例外を投げる。
+// request はAPIを呼び、応答のJSONを返す。失敗したら、画面に出すメッセージとHTTPのステータスを持つ例外を投げる。
 async function request(url, options) {
   let response;
   try {
@@ -30,7 +60,9 @@ async function request(url, options) {
   }
   const body = await response.json().catch(() => null);
   if (!response.ok || body === null) {
-    throw new Error(body?.error ?? `サーバーでエラーが起きました(${response.status})`);
+    const error = new Error(body?.error ?? `サーバーでエラーが起きました(${response.status})`);
+    error.status = response.status;
+    throw error;
   }
   return body;
 }
@@ -68,20 +100,35 @@ async function shrinkImage(file) {
   return blob;
 }
 
-function createIcon(item) {
-  if (item.icon_url !== null) {
-    const image = document.createElement('img');
-    image.className = 'icon';
-    image.src = item.icon_url;
-    image.alt = '';
-    return image;
-  }
-  // アイコンが無い項目は、タイトルの最初の1文字を出す。
+function createImage(src) {
+  const image = document.createElement('img');
+  image.className = 'icon';
+  image.src = src;
+  image.alt = '';
+  return image;
+}
+
+// createPlaceholder は、アイコンが無いときに代わりに出す枠を作る。
+function createPlaceholder(text) {
   const placeholder = document.createElement('span');
   placeholder.className = 'icon icon-default';
   placeholder.setAttribute('aria-hidden', 'true');
-  placeholder.textContent = Array.from(item.title)[0];
+  placeholder.textContent = text;
   return placeholder;
+}
+
+function createIcon(item) {
+  if (item.icon_url === null) {
+    // アイコンが無い項目は、タイトルの最初の1文字を出す。
+    return createPlaceholder(Array.from(item.title)[0]);
+  }
+  // ページを読み直さない間、ブラウザは同じURLの画像をサーバーに確かめずに使い回す。差し替えが見えるように、更新した項目はURLを変える。
+  const version = updatedAt.get(item.id);
+  return createImage(version === undefined ? item.icon_url : `${item.icon_url}?v=${version}`);
+}
+
+function formatInterval(item) {
+  return `${item.interval_days}日ごと`;
 }
 
 function createListItem(item) {
@@ -89,96 +136,254 @@ function createListItem(item) {
   title.textContent = item.title;
   const interval = document.createElement('div');
   interval.className = 'item-interval';
-  interval.textContent = `${item.interval_days}日ごと`;
+  interval.textContent = formatInterval(item);
   const text = document.createElement('div');
   text.className = 'item-text';
   text.append(title, interval);
 
+  const link = document.createElement('a');
+  link.href = `/items/${item.id}`;
+  link.append(createIcon(item), text);
   const li = document.createElement('li');
-  li.append(createIcon(item), text);
+  li.append(link);
   return li;
 }
 
-async function loadItems() {
+function findListLink(path) {
+  return Array.from(list.querySelectorAll('a')).find((link) => link.pathname === path);
+}
+
+function drawList() {
+  const focused = list.contains(document.activeElement) ? document.activeElement.pathname : null;
+  // 追加用のパネルは、フォーカスが外れないように取り外さず、項目だけを入れ替える。
+  list.querySelectorAll('li:not(.add-panel)').forEach((li) => li.remove());
+  list.append(...Array.from(knownItems.values(), createListItem));
+  listEmpty.hidden = knownItems.size > 0;
+  // 入れ替えで外れたフォーカスを、同じ項目へ戻す。
+  if (focused !== null) findListLink(focused)?.focus({ preventScroll: true });
+}
+
+function drawDetail(item) {
+  detailEdit.href = `/items/${item.id}/edit`;
+  detailIcon.replaceChildren(createIcon(item));
+  detailTitle.textContent = item.title;
+  detailDescription.textContent = item.description || '説明はありません';
+  detailDescription.classList.toggle('field-empty', item.description === '');
+  detailInterval.textContent = formatInterval(item);
+}
+
+// drawFormIcon は、選んだ画像か、選んでいなければ今のアイコンを出す。
+function drawFormIcon() {
+  const base = editingItem ? createIcon(editingItem) : createPlaceholder('');
+  const file = form.elements.icon.files[0];
+  if (!file) {
+    formIcon.replaceChildren(base);
+    return;
+  }
+  const url = URL.createObjectURL(file);
+  const image = createImage(url);
+  image.onload = () => URL.revokeObjectURL(url);
+  image.onerror = () => {
+    URL.revokeObjectURL(url);
+    image.replaceWith(base);
+  };
+  formIcon.replaceChildren(image);
+}
+
+// prepareForm は登録・編集の画面の入力を始めの状態にする。itemがnullなら登録にする。
+function prepareForm(item) {
+  editingItem = item;
+  form.reset();
+  if (item) {
+    form.elements.title.value = item.title;
+    form.elements.description.value = item.description;
+    form.elements.interval_days.value = item.interval_days;
+  }
+  formHeading.textContent = item ? '項目を編集' : '項目を登録';
+  formIconName.textContent = item ? 'アイコン(選ばなければ今のまま)' : 'アイコン(任意)';
+  formBack.textContent = item ? '← 詳細へ戻る' : '← リストへ戻る';
+  formBack.href = item ? `/items/${item.id}` : '/';
+  submitButton.textContent = item ? '保存' : '登録';
+  drawFormIcon();
+  showError(formError, '');
+}
+
+// setSending は送信中かどうかを切り替える。送っている間はボタンを押せなくして、二重に送るのを防ぐ。
+function setSending(value) {
+  sending = value;
+  submitButton.disabled = value;
+  formBack.classList.toggle('disabled', value);
+}
+
+// showScreen は画面を1つだけ出す。focusTargetを渡すと、フォーカスをそこへ移す。
+function showScreen(screen, title, focusTarget) {
+  screens.forEach((element) => { element.hidden = element !== screen; });
+  document.title = title === '' ? APP_NAME : `${title} - ${APP_NAME}`;
+  focusTarget?.focus({ preventScroll: true });
+}
+
+function showMessage(text, focusTarget) {
+  message.textContent = text;
+  showScreen(messageScreen, text, focusTarget);
+}
+
+async function openList(previousPath) {
+  const thisVisit = visit;
+  if (listLoaded) drawList();
+  // 詳細から戻ったときは、その項目からキーボードの操作を続けられるようにする。
+  const focusTarget = findListLink(previousPath) ?? listScreen.querySelector('h2');
+  showScreen(listScreen, '', previousPath === null ? null : focusTarget);
   try {
     const items = await request('/api/items');
-    // 追加用のパネルは、フォーカスが外れないように取り外さず、項目だけを入れ替える。
-    list.querySelectorAll('li:not(.add-panel)').forEach((li) => li.remove());
-    list.append(...items.map(createListItem));
-    listEmpty.hidden = items.length > 0;
+    if (thisVisit !== visit) return;
+    knownItems.clear();
+    items.forEach((item) => knownItems.set(item.id, item));
+    listLoaded = true;
+    drawList();
     showError(listError, '');
   } catch (error) {
+    if (thisVisit !== visit) return;
     showError(listError, `一覧を読み込めませんでした: ${error.message}`);
   }
 }
 
-// 送っている間はtrue。結果を出す前にダイアログを閉じないようにする。
-let sending = false;
+// openItem は詳細(editingがfalse)か編集の画面を出す。idはURLの文字列のまま受け取り、正しいかはサーバーに確かめる。
+async function openItem(id, editing, moved) {
+  const thisVisit = visit;
+  const heading = (screen) => (moved ? screen.querySelector('h2') : null);
+  const known = knownItems.get(Number(id));
+  // 編集は、古い値を直して保存しないように、読み込みを待ってから出す。
+  if (known && !editing) {
+    drawDetail(known);
+    showScreen(detailScreen, known.title, heading(detailScreen));
+  } else {
+    showMessage('読み込み中…', heading(messageScreen));
+  }
 
-// setSending は送信中かどうかを切り替える。送っている間はボタンを押せなくして、二重の登録も防ぐ。
-function setSending(value) {
-  sending = value;
-  submitButton.disabled = value;
-  closeButton.disabled = value;
+  let item;
+  try {
+    item = await request(`/api/items/${id}`);
+  } catch (error) {
+    if (thisVisit !== visit) return;
+    showMessage(error.status === 404 ? error.message : `項目を読み込めませんでした: ${error.message}`, heading(messageScreen));
+    return;
+  }
+  if (thisVisit !== visit) return;
+  knownItems.set(item.id, item);
+  if (editing) {
+    prepareForm(item);
+    showScreen(formScreen, '項目を編集', heading(formScreen));
+  } else {
+    drawDetail(item);
+    // すでに出しているときは、待つ間に動いたフォーカスを戻さない。
+    showScreen(detailScreen, item.title, detailScreen.hidden ? heading(detailScreen) : null);
+  }
 }
 
-// openDialog は入力を空にしてから、登録のダイアログを開く。
-function openDialog() {
-  form.reset();
-  showError(formError, '');
-  dialog.showModal();
-  form.elements.title.focus();
+// openCurrentPath は今のURLの画面を出す。
+function openCurrentPath() {
+  const previousPath = currentPath;
+  const moved = previousPath !== null;
+  currentPath = location.pathname;
+  visit += 1;
+  // 送信に成功して移ったときも、送信中に「戻る」で離れたときも、ここで送信中を解く。
+  setSending(false);
+
+  if (currentPath === '/') {
+    openList(previousPath);
+    return;
+  }
+  if (currentPath === '/items/new') {
+    prepareForm(null);
+    showScreen(formScreen, '項目を登録', moved ? form.elements.title : null);
+    return;
+  }
+  const match = currentPath.match(/^\/items\/([^/]+)(\/edit)?$/);
+  if (match) {
+    openItem(match[1], match[2] !== undefined, moved);
+    return;
+  }
+  showMessage('ページが見つかりません', moved ? message : null);
 }
 
-function closeDialog() {
-  if (sending) return;
-  dialog.close();
-  addButton.focus();
+// 履歴には、どの画面から移ってきたか(from)を残す。上の画面へ戻るときに、履歴を積まずに戻れるかを見分ける。
+function pushPath(path) {
+  history.pushState({ from: location.pathname }, '', path);
+  openCurrentPath();
+  scrollTo(0, 0);
 }
 
-// onOutsideTap は、ダイアログ自身(外側)で pointerdown と click の両方が起きたときだけ、外側のタップとみなす。
-// 中で押し始めて外で離した操作(入力欄の文字の選択など)では閉じないようにする。
-function onOutsideTap(target, handler) {
-  let downOnTarget = false;
-  target.addEventListener('pointerdown', (event) => {
-    downOnTarget = event.target === target;
-  });
-  target.addEventListener('click', (event) => {
-    if (event.target === target && downOnTarget) handler();
-    downOnTarget = false;
-  });
+function replacePath(path) {
+  history.replaceState(history.state, '', path);
+  openCurrentPath();
+  scrollTo(0, 0);
 }
 
-addButton.addEventListener('click', openDialog);
-closeButton.addEventListener('click', closeDialog);
-// Escでの閉じ方も、ボタンと同じにする。
-dialog.addEventListener('cancel', (event) => {
+// cameFrom は、履歴の1つ前がpathの画面かどうかを返す。
+function cameFrom(path) {
+  return history.state?.from === path;
+}
+
+// アプリの中のリンクは、ページを読み直さずに移る。新しいタブで開く操作などは、ブラウザに任せる。
+document.addEventListener('click', (event) => {
+  const link = event.target.closest('a[href]');
+  if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
-  closeDialog();
+  // 送っている間は、結果を出す前に画面を離れないようにする。
+  if (sending) return;
+  if (link.hasAttribute('data-up') && cameFrom(link.pathname)) {
+    history.back();
+  } else {
+    pushPath(link.pathname);
+  }
 });
-onOutsideTap(dialog, closeDialog);
+
+window.addEventListener('popstate', openCurrentPath);
+
+form.elements.icon.addEventListener('change', drawFormIcon);
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
+  if (sending) return;
+  const thisVisit = visit;
+  const target = editingItem;
   showError(formError, '');
   setSending(true);
+  let item;
   try {
     const data = new FormData(form);
     const file = form.elements.icon.files[0];
     if (file && file.size > MAX_ICON_SIZE) {
       data.set('icon', await shrinkImage(file), 'icon');
     }
-    await request('/api/items', { method: 'POST', body: data });
+    item = target
+      ? await request(`/api/items/${target.id}`, { method: 'PUT', body: data })
+      : await request('/api/items', { method: 'POST', body: data });
   } catch (error) {
+    // 送っている間にブラウザの「戻る」で離れていたら、今の画面には触らない。
+    if (thisVisit !== visit) return;
+    setSending(false);
     showError(formError, error.message);
     // 送信ボタンを無効にした間に外れたフォーカスを、入力欄へ戻す。
     form.elements.title.focus();
+    formError.scrollIntoView({ block: 'nearest' });
     return;
-  } finally {
-    setSending(false);
   }
-  closeDialog();
-  await loadItems();
+
+  knownItems.set(item.id, item);
+  updatedAt.set(item.id, Date.now());
+  if (thisVisit !== visit) {
+    // 離れた先が一覧か詳細なら、結果が見えるように出し直す。
+    if (!listScreen.hidden || !detailScreen.hidden) openCurrentPath();
+    return;
+  }
+  // 戻る操作で入力の画面に戻らないように、履歴から外して詳細へ移る。
+  const detailPath = `/items/${item.id}`;
+  if (cameFrom(detailPath)) {
+    history.back();
+  } else {
+    replacePath(detailPath);
+  }
 });
 
-loadItems();
+openCurrentPath();

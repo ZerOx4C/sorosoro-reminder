@@ -4,7 +4,7 @@
 
 - バックエンド: Go + 標準 `net/http` のみ(Gin/Echo等のWebフレームワークは導入しない)
 - DB: SQLite、ドライバは `modernc.org/sqlite`(CGO不要で、Docker向けに静的バイナリ1つでビルドできるため。`mattn/go-sqlite3` はCGOが要るため不採用)。kondate-supporterと同じドライバにそろえる
-- フロントエンド: 素のHTML/CSS/JavaScript(フレームワーク・ビルドツール・SPA化なし)
+- フロントエンド: 素のHTML/CSS/JavaScript(フレームワーク・ビルドツールなし)。画面はページを読み直さずに切り替えるSPAにする(理由は [architecture.md](architecture.md) の「画面の切り替え」)
 
 ## 方針
 
