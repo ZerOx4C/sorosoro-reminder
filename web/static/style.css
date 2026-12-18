@@ -7,9 +7,9 @@ h2 { font-size: 1.1rem; }
 h2:focus { outline: none; }
 
 /* 操作のための文字はクリックや長押しで選択されないようにし、詳細表示の登録内容(タイトル・説明・周期)の値と入力欄の中だけを選択できるようにする。 */
-/* ファイル選択は文字を入力する欄ではないので、戻さない。iOSのSafariは接頭辞の付いた指定が要る。 */
+/* iOSのSafariは接頭辞の付いた指定が要る。 */
 body { -webkit-user-select: none; user-select: none; }
-#detail-title, #detail-description, #detail-interval, input:not([type="file"]), textarea { -webkit-user-select: text; user-select: text; }
+#detail-title, #detail-description, #detail-interval, input, textarea { -webkit-user-select: text; user-select: text; }
 
 /* [hidden]より後ろで display を指定すると隠れなくなるので、常に隠す。 */
 [hidden] { display: none !important; }
@@ -19,40 +19,63 @@ input, textarea, button, .button { font: inherit; min-height: 44px; box-sizing: 
 input, textarea { width: 100%; padding: 0.5rem; }
 textarea { display: block; resize: vertical; }
 input[type="text"], input[type="number"], textarea { border: 1px solid #999; border-radius: 8px; }
-/* ファイル選択は枠を持たないので、中のボタンがほかの欄と左端でそろうように余白を消す。 */
-input[type="file"] { padding: 0; }
-/* ファイル選択の中のボタンも、ほかのボタンと見た目をそろえる。 */
-button, .button, input[type="file"]::file-selector-button { padding: 0 1rem; background: #fff; color: #555; border: 1px solid #999; border-radius: 8px; cursor: pointer; }
-.button { display: inline-flex; align-items: center; text-decoration: none; }
-input[type="file"]::file-selector-button { font: inherit; min-height: 44px; margin-right: 0.5rem; }
+button, .button { padding: 0 1rem; background: #fff; color: #555; border: 1px solid #999; border-radius: 8px; cursor: pointer; }
+.button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 /* タッチの端末では押した後もhoverの色が残るので、hoverできる端末だけに付ける。 */
 @media (hover: hover) {
-  button:not(:disabled):hover, .button:not(.disabled):hover, #item-list a:hover, input[type="file"]::file-selector-button:hover { background: #f0f0f0; }
+  button:not(:disabled):hover, .button:not(.disabled):hover, #item-list a:hover { background: #f0f0f0; }
 }
-button:not(:disabled):active, .button:not(.disabled):active, #item-list a:active, input[type="file"]::file-selector-button:active { background: #f0f0f0; }
+button:not(:disabled):active, .button:not(.disabled):active, #item-list a:active { background: #f0f0f0; }
 button:disabled, .button.disabled { opacity: 0.5; cursor: default; }
 
 .error { color: #b00020; margin: 0; }
 
-/* 詳細・登録・編集の画面。上に戻る手段と主な操作を置き、その下に項目の内容を同じ順で並べる。 */
+/* 詳細・登録・編集の画面。上に戻る手段と主な操作を置き、その下の左にアイコン、右に内容を並べる。 */
 .screen-header { display: flex; justify-content: space-between; gap: 0.5rem; }
-.fields { display: flex; flex-direction: column; gap: 1rem; margin-top: 0.75rem; }
-/* 押すと文言が変わるので、幅が動かないように画面の幅いっぱいにする。 */
-#detail-done { width: 100%; }
-.field { display: flex; flex-direction: column; gap: 0.25rem; }
-.field-name { color: #555; font-size: 0.9rem; }
-/* 説明の改行を保つ。 */
-.field-value { white-space: pre-wrap; overflow-wrap: anywhere; }
-.field-empty { color: #555; }
-/* 狭い画面では折り返す。曜日の文字を押しても選べるように、ラベル全体をタッチで押せる大きさにする。 */
-.weekdays { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.weekdays label { display: flex; align-items: center; gap: 0.25rem; min-height: 44px; padding: 0 0.5rem; box-sizing: border-box; border: 1px solid #999; border-radius: 8px; cursor: pointer; }
-.weekdays input { width: 1.25rem; height: 1.25rem; min-height: 0; margin: 0; }
-.icon-row { display: flex; align-items: center; gap: 0.75rem; }
-.icon-row input { flex: 1; min-width: 0; }
-.icon-slot { flex: none; }
-.icon-slot .icon { display: flex; width: 6rem; height: 6rem; }
+.screen-header > * { min-width: 6.5rem; }
+#item-form button[type="submit"] { background: #2563c9; border-color: #2563c9; color: #fff; }
+@media (hover: hover) {
+  #item-form button[type="submit"]:not(:disabled):hover { background: #1e52a8; }
+}
+#item-form button[type="submit"]:not(:disabled):active { background: #1e52a8; }
+/* 画面には出さず、読み上げには残す。 */
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.item-layout { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "icon title" "icon days" "icon body"; align-items: start; gap: 0.75rem; margin-top: 0.75rem; }
+.icon-slot { grid-area: icon; width: 6rem; height: 6rem; }
+button.icon-slot { padding: 0; border: none; }
+.icon-slot .icon { display: flex; width: 100%; height: 100%; }
 .icon-slot .icon-default { font-size: 2.8rem; }
+@media (hover: hover) {
+  button.icon-slot:hover .icon-default { background: #d8d8d8; }
+}
+.title-row { grid-area: title; display: flex; align-items: center; gap: 0.5rem; }
+.title-row > :first-child { flex: 1; min-width: 0; }
+.title-row > :not(:first-child) { flex: none; }
+.title-row input[type="number"] { width: 5rem; }
+.weekdays { grid-area: days; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.375rem; }
+.weekdays button { padding: 0; }
+.weekdays button[aria-pressed="true"], .weekdays .on { background: #d3e3f7; color: #222; }
+@media (hover: hover) {
+  .weekdays button[aria-pressed="true"]:hover { background: #c2d8f3; }
+}
+/* 詳細の曜日は押せないので、ボタンより薄い枠にし、選んでいる曜日を色と太字で示す。 */
+.weekdays span { display: flex; align-items: center; justify-content: center; min-height: 2.25rem; border: 1px solid #ddd; border-radius: 8px; color: #888; }
+.weekdays .on { border-color: #999; font-weight: bold; }
+.item-body { grid-area: body; display: flex; flex-direction: column; gap: 0.75rem; }
+.value-box { display: flex; align-items: center; min-height: 44px; box-sizing: border-box; padding: 0.5rem; border: 1px solid #ddd; border-radius: 8px; overflow-wrap: anywhere; }
+/* 説明の改行を保つ。 */
+.description-box { display: block; min-height: 8rem; white-space: pre-wrap; }
+.field-empty { color: #555; }
+.recommended { color: #555; }
+/* 押すと文言が変わるので、幅が動かないように列の幅いっぱいにする。 */
+#detail-done { width: 100%; }
+/* 狭い画面では、曜日と説明をアイコンの下まで広げ、曜日を押せる幅を保つ。 */
+@media (max-width: 30rem) {
+  .item-layout { grid-template-areas: "icon title" "days days" "body body"; }
+  .icon-slot { width: 4.5rem; height: 4.5rem; }
+  .title-row { align-self: center; }
+  .title-row input[type="number"] { width: 4rem; }
+}
 
 #item-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
 /* パネルのどこを押しても移れるように、枠と余白をリンクに持たせる。 */

@@ -22,12 +22,13 @@ const detailTitle = document.getElementById('detail-title');
 const detailDescription = document.getElementById('detail-description');
 const detailInterval = document.getElementById('detail-interval');
 const detailRecommended = document.getElementById('detail-recommended');
+const detailWeekdays = document.getElementById('detail-weekdays');
 const formScreen = document.getElementById('form-screen');
 const form = document.getElementById('item-form');
 const formBack = document.getElementById('form-back');
 const formHeading = document.getElementById('form-heading');
 const formIcon = document.getElementById('form-icon');
-const formIconName = document.getElementById('form-icon-name');
+const addIcon = document.getElementById('add-icon');
 const formError = document.getElementById('form-error');
 const submitButton = form.querySelector('button[type="submit"]');
 const messageScreen = document.getElementById('message-screen');
@@ -133,13 +134,9 @@ function createIcon(item) {
   return createImage(version === undefined ? item.icon_url : `${item.icon_url}?v=${version}`);
 }
 
-function formatInterval(item) {
-  return `${item.interval_days}日ごと`;
-}
-
 // formatSchedule は周期と、一度でもやっていれば最後にやった日を返す。日数はサーバーが日本時間の日付で数えたものを使う。
 function formatSchedule(item) {
-  const interval = formatInterval(item);
+  const interval = `${item.interval_days}日ごと`;
   return item.days_since_done === null ? interval : `${interval} (最後にやった:${item.days_since_done}日前)`;
 }
 
@@ -191,7 +188,15 @@ function drawDetail(item) {
   detailTitle.textContent = item.title;
   detailDescription.textContent = item.description || '説明はありません';
   detailDescription.classList.toggle('field-empty', item.description === '');
-  detailInterval.textContent = formatInterval(item);
+  detailInterval.textContent = `${item.interval_days}日毎`;
+  const selected = [];
+  detailWeekdays.querySelectorAll('span').forEach((day) => {
+    const on = item.preferred_weekdays.includes(Number(day.dataset.weekday));
+    day.classList.toggle('on', on);
+    if (on) selected.push(day.textContent);
+  });
+  // 色だけでは読み上げに伝わらないので、選んでいる曜日を名前にする。
+  detailWeekdays.setAttribute('aria-label', `希望の曜日:${selected.join('、') || '指定なし'}`);
   detailRecommended.textContent = formatRecommended(item);
 }
 
@@ -203,8 +208,10 @@ function setCompletionId(id) {
 
 // drawFormIcon は、選んだ画像か、選んでいなければ今のアイコンを出す。
 function drawFormIcon() {
-  const base = editingItem ? createIcon(editingItem) : createPlaceholder('');
+  const hasIcon = editingItem !== null && editingItem.icon_url !== null;
+  const base = hasIcon ? createIcon(editingItem) : addIcon.content.firstElementChild.cloneNode(true);
   const file = form.elements.icon.files[0];
+  formIcon.setAttribute('aria-label', hasIcon || file ? 'アイコン画像を変更' : '画像を追加');
   if (!file) {
     formIcon.replaceChildren(base);
     return;
@@ -219,6 +226,10 @@ function drawFormIcon() {
   formIcon.replaceChildren(image);
 }
 
+function setPressed(button, pressed) {
+  button.setAttribute('aria-pressed', String(pressed));
+}
+
 // prepareForm は登録・編集の画面の入力を始めの状態にする。itemがnullなら登録にする。
 function prepareForm(item) {
   editingItem = item;
@@ -227,13 +238,12 @@ function prepareForm(item) {
     form.elements.title.value = item.title;
     form.elements.description.value = item.description;
     form.elements.interval_days.value = item.interval_days;
-    form.elements.preferred_weekdays.forEach((box) => {
-      box.checked = item.preferred_weekdays.includes(Number(box.value));
-    });
   }
+  // ボタンの状態はform.reset()では戻らないので、登録でも入れ直す。
+  form.elements.preferred_weekdays.forEach((button) => {
+    setPressed(button, item !== null && item.preferred_weekdays.includes(Number(button.value)));
+  });
   formHeading.textContent = item ? '項目を編集' : '項目を登録';
-  formIconName.textContent = item ? 'アイコン(選ばなければ今のまま)' : 'アイコン(任意)';
-  formBack.textContent = item ? '← 詳細へ戻る' : '← リストへ戻る';
   formBack.href = item ? `/items/${item.id}` : '/';
   submitButton.textContent = item ? '保存' : '登録';
   drawFormIcon();
@@ -377,6 +387,24 @@ document.addEventListener('click', (event) => {
 window.addEventListener('popstate', openCurrentPath);
 
 form.elements.icon.addEventListener('change', drawFormIcon);
+formIcon.addEventListener('click', () => form.elements.icon.click());
+
+form.elements.preferred_weekdays.forEach((button) => {
+  button.addEventListener('click', () => setPressed(button, button.getAttribute('aria-pressed') !== 'true'));
+});
+
+// 登録・編集の画面では、どこに貼り付けても、クリップボードの画像をアイコンにする。
+// 文字の貼り付けを邪魔しないように、既定の動きは止めない(画像は入力欄には入らない)。
+document.addEventListener('paste', (event) => {
+  if (formScreen.hidden) return;
+  const file = Array.from(event.clipboardData.files).find((f) => f.type.startsWith('image/'));
+  if (!file) return;
+  // ファイル選択の欄に入れて、選んだときと同じようにプレビューして送る。
+  const transfer = new DataTransfer();
+  transfer.items.add(file);
+  form.elements.icon.files = transfer.files;
+  drawFormIcon();
+});
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -388,6 +416,9 @@ form.addEventListener('submit', async (event) => {
   let item;
   try {
     const data = new FormData(form);
+    form.elements.preferred_weekdays.forEach((button) => {
+      if (button.getAttribute('aria-pressed') === 'true') data.append(button.name, button.value);
+    });
     const file = form.elements.icon.files[0];
     if (file && file.size > MAX_ICON_SIZE) {
       data.set('icon', await shrinkImage(file), 'icon');

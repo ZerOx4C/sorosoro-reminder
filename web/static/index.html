@@ -23,34 +23,34 @@
     <p id="list-empty" hidden>項目はまだありません。</p>
   </section>
 
+  <!-- 詳細と登録・編集の画面は同じレイアウトで、左にアイコン、右に内容を並べる。見出しは画面に出さず、読み上げとフォーカスの移り先にだけ使う。 -->
   <section id="detail-screen" hidden>
     <div class="screen-header">
-      <a class="button" id="detail-back" href="/" data-up>← リストへ戻る</a>
+      <a class="button" id="detail-back" href="/" data-up>戻る</a>
       <a class="button" id="detail-edit">編集</a>
     </div>
-    <h2 tabindex="-1">項目の詳細</h2>
-    <button type="button" id="detail-done"></button>
+    <h2 class="visually-hidden" tabindex="-1">項目の詳細</h2>
     <p id="detail-error" class="error" role="alert" hidden></p>
-    <div class="fields">
-      <div class="field">
-        <span class="field-name">アイコン</span>
-        <div id="detail-icon" class="icon-slot"></div>
+    <div class="item-layout">
+      <div id="detail-icon" class="icon-slot"></div>
+      <div class="title-row">
+        <div id="detail-title" class="value-box"></div>
+        <div id="detail-interval"></div>
       </div>
-      <div class="field">
-        <span class="field-name">タイトル</span>
-        <div id="detail-title" class="field-value"></div>
+      <!-- 曜日は月〜日の順に並べる。値はGoの time.Weekday と同じで、日曜が0。 -->
+      <div id="detail-weekdays" class="weekdays" role="img">
+        <span data-weekday="1">月</span>
+        <span data-weekday="2">火</span>
+        <span data-weekday="3">水</span>
+        <span data-weekday="4">木</span>
+        <span data-weekday="5">金</span>
+        <span data-weekday="6">土</span>
+        <span data-weekday="0">日</span>
       </div>
-      <div class="field">
-        <span class="field-name">説明</span>
-        <div id="detail-description" class="field-value"></div>
-      </div>
-      <div class="field">
-        <span class="field-name">周期</span>
-        <div id="detail-interval" class="field-value"></div>
-      </div>
-      <div class="field">
-        <span class="field-name">推奨実施日</span>
-        <div id="detail-recommended" class="field-value"></div>
+      <div class="item-body">
+        <div id="detail-description" class="value-box description-box"></div>
+        <div class="recommended">推奨実施日:<span id="detail-recommended"></span></div>
+        <button type="button" id="detail-done"></button>
       </div>
     </div>
   </section>
@@ -60,46 +60,45 @@
     <!-- 入力のチェックはサーバーに任せ、返ったメッセージを出すので、novalidateにする。 -->
     <form id="item-form" novalidate>
       <div class="screen-header">
-        <a class="button" id="form-back" data-up></a>
+        <a class="button" id="form-back" data-up>戻る</a>
         <button type="submit"></button>
       </div>
-      <h2 id="form-heading" tabindex="-1"></h2>
+      <h2 id="form-heading" class="visually-hidden" tabindex="-1"></h2>
       <p id="form-error" class="error" role="alert" hidden></p>
-      <div class="fields">
-        <label class="field">
-          <span class="field-name" id="form-icon-name"></span>
-          <span class="icon-row">
-            <span id="form-icon" class="icon-slot"></span>
-            <input type="file" name="icon" accept="image/*">
-          </span>
-        </label>
-        <label class="field">
-          <span class="field-name">タイトル</span>
-          <input type="text" name="title" autocomplete="off">
-        </label>
-        <label class="field">
-          <span class="field-name">説明(任意)</span>
-          <textarea name="description" rows="6" autocomplete="off"></textarea>
-        </label>
-        <label class="field">
-          <span class="field-name">周期(日数)</span>
-          <input type="number" name="interval_days" min="1" step="1" inputmode="numeric" autocomplete="off">
-        </label>
-        <div class="field" role="group" aria-labelledby="form-weekdays-name">
-          <span class="field-name" id="form-weekdays-name">希望の曜日(任意・複数可)</span>
-          <!-- 値はGoの time.Weekday と同じで、日曜が0。 -->
-          <div class="weekdays">
-            <label><input type="checkbox" name="preferred_weekdays" value="0">日</label>
-            <label><input type="checkbox" name="preferred_weekdays" value="1">月</label>
-            <label><input type="checkbox" name="preferred_weekdays" value="2">火</label>
-            <label><input type="checkbox" name="preferred_weekdays" value="3">水</label>
-            <label><input type="checkbox" name="preferred_weekdays" value="4">木</label>
-            <label><input type="checkbox" name="preferred_weekdays" value="5">金</label>
-            <label><input type="checkbox" name="preferred_weekdays" value="6">土</label>
-          </div>
+      <div class="item-layout">
+        <button type="button" id="form-icon" class="icon-slot"></button>
+        <input type="file" name="icon" accept="image/*" hidden>
+        <div class="title-row">
+          <input type="text" name="title" placeholder="タイトル" aria-label="タイトル" autocomplete="off">
+          <input type="number" name="interval_days" min="1" step="1" inputmode="numeric" placeholder="周期" aria-label="周期(日数)" autocomplete="off">
+          <span>日毎</span>
+        </div>
+        <!-- 並びと値は詳細の曜日と同じ。ボタンの値はブラウザが送らないので、押されているものをapp.jsが送る。 -->
+        <div class="weekdays" role="group" aria-label="希望の曜日(任意・複数可)">
+          <button type="button" name="preferred_weekdays" value="1" aria-label="月曜日">月</button>
+          <button type="button" name="preferred_weekdays" value="2" aria-label="火曜日">火</button>
+          <button type="button" name="preferred_weekdays" value="3" aria-label="水曜日">水</button>
+          <button type="button" name="preferred_weekdays" value="4" aria-label="木曜日">木</button>
+          <button type="button" name="preferred_weekdays" value="5" aria-label="金曜日">金</button>
+          <button type="button" name="preferred_weekdays" value="6" aria-label="土曜日">土</button>
+          <button type="button" name="preferred_weekdays" value="0" aria-label="日曜日">日</button>
+        </div>
+        <div class="item-body">
+          <textarea name="description" rows="8" placeholder="説明" aria-label="説明(任意)" autocomplete="off"></textarea>
         </div>
       </div>
     </form>
+    <!-- アイコンが無いときに枠に出す、画像の追加を表す絵。 -->
+    <template id="add-icon">
+      <span class="icon icon-default">
+        <svg viewBox="0 0 24 24" width="50%" height="50%" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M13 5H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/>
+          <path d="m3 17 5-5 8 8"/>
+          <circle cx="13" cy="10" r="1.5"/>
+          <path d="M18 2v6M15 5h6"/>
+        </svg>
+      </span>
+    </template>
   </section>
 
   <!-- 項目の読み込み中と、項目を出せないとき。 -->
