@@ -23,6 +23,7 @@ func newRouter(staticFS fs.FS, staticETags map[string]string, st *store.Store, n
 	mux.HandleFunc("POST /api/items", items.create)
 	mux.HandleFunc("GET /api/items/{id}", items.get)
 	mux.HandleFunc("PUT /api/items/{id}", items.update)
+	mux.HandleFunc("DELETE /api/items/{id}", items.delete)
 	mux.HandleFunc("GET /api/items/{id}/icon", items.icon)
 	mux.HandleFunc("POST /api/items/{id}/completions", items.addCompletion)
 	mux.HandleFunc("DELETE /api/items/{id}/completions/{completionID}", items.deleteCompletion)

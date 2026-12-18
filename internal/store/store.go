@@ -222,6 +222,23 @@ func (s *Store) UpdateItem(ctx context.Context, id int64, in ItemInput) (Item, e
 	return it, nil
 }
 
+// DeleteItem は項目を1件消す。アイコンと実施の記録も、外部キーの ON DELETE CASCADE で一緒に消える。
+// 項目が無ければ ErrNotFound を返す。
+func (s *Store) DeleteItem(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, "DELETE FROM items WHERE id = ?", id)
+	if err != nil {
+		return fmt.Errorf("delete item: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("rows affected: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // putIcon は項目のアイコンを保存する。すでにあれば置き換える。
 func putIcon(ctx context.Context, tx *sql.Tx, itemID int64, icon *Icon) error {
 	if _, err := tx.ExecContext(ctx, `

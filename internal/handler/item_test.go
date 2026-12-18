@@ -481,3 +481,37 @@ func TestPreferredWeekdays(t *testing.T) {
 		t.Fatalf("list body %s", rec.Body.String())
 	}
 }
+
+// 項目を消すと取得できなくなること、無いidは404、不正なidは400になることを確かめる。
+func TestDeleteItemAPI(t *testing.T) {
+	h := newTestRouter(t)
+	created := decodeItem(t, serve(h, newMultipartRequest(t,
+		map[string]string{"title": "フィルター", "interval_days": "30"}, &formFile{"a.png", pngData})), http.StatusCreated)
+	path := "/api/items/" + strconv.FormatInt(created.ID, 10)
+	if rec := serve(h, httptest.NewRequest(http.MethodPost, path+"/completions", nil)); rec.Code != http.StatusCreated {
+		t.Fatalf("record: status %d, body %s", rec.Code, rec.Body.String())
+	}
+
+	rec := serve(h, httptest.NewRequest(http.MethodDelete, path, nil))
+	if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+		t.Fatalf("delete: status %d, body %q, want 204 with no body", rec.Code, rec.Body.String())
+	}
+
+	for _, v := range []struct {
+		method, path string
+		status       int
+	}{
+		{http.MethodGet, path, http.StatusNotFound},
+		{http.MethodGet, path + "/icon", http.StatusNotFound},
+		{http.MethodDelete, path, http.StatusNotFound},
+		{http.MethodDelete, "/api/items/9999", http.StatusNotFound},
+		{http.MethodDelete, "/api/items/abc", http.StatusBadRequest},
+		{http.MethodDelete, "/api/items/0", http.StatusBadRequest},
+		{http.MethodDelete, "/api/items/-1", http.StatusBadRequest},
+		{http.MethodDelete, "/api/items/9223372036854775808", http.StatusBadRequest},
+	} {
+		if rec := serve(h, httptest.NewRequest(v.method, v.path, nil)); rec.Code != v.status {
+			t.Errorf("%s %s: status %d, want %d", v.method, v.path, rec.Code, v.status)
+		}
+	}
+}

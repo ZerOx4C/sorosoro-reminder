@@ -175,6 +175,26 @@ func (h *itemHandler) update(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, toItemResponse(it, h.today()))
 }
 
+// delete は項目を、アイコンと実施の記録も含めて消し、204を返す。idが正の整数でなければ400、項目が無ければ404を返す。
+func (h *itemHandler) delete(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id < 1 {
+		writeError(w, http.StatusBadRequest, "項目のidが不正です")
+		return
+	}
+	err = h.store.DeleteItem(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "項目が見つかりません")
+		return
+	}
+	if err != nil {
+		log.Printf("delete item %d: %v", id, err)
+		writeError(w, http.StatusInternalServerError, "削除できませんでした")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // addCompletion は項目を今日実施したと記録し、201で記録のidと記録した後の項目を返す。項目が無ければ404を返す。
 func (h *itemHandler) addCompletion(w http.ResponseWriter, r *http.Request) {
 	id, ok := readItemID(w, r)

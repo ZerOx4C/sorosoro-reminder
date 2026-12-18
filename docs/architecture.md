@@ -35,6 +35,7 @@ data/                    # データ用フォルダ(make run ではコンテナ�
 | `POST /api/items` | 項目を登録する。multipart/form-dataで `title`(必須。前後の空白を除いて1〜100文字)、`interval_days`(必須。1〜36500の整数)、`description`(任意。改行を含められる。改行をLFにそろえ、前後の空白を除いて2000文字まで)、`preferred_weekdays`(任意。希望の曜日。日曜を0、土曜を6とする整数で、複数選ぶときは同じ名前で繰り返す)、`icon`(任意。PNG・JPEG・GIF・WebPで2MiBまで)を受け取り、201で登録した項目を返す |
 | `GET /api/items/{id}` | 項目を1件返す |
 | `PUT /api/items/{id}` | 項目を更新する。登録と同じ形と条件で受け取り、200で更新した項目を返す。`title`・`description`・`interval_days`・`preferred_weekdays` は送られた値に置き換え(`description` を送らなければ空、`preferred_weekdays` を送らなければ選択なしにする)、`icon` は送られたときだけ差し替える |
+| `DELETE /api/items/{id}` | 項目を、アイコンと実施の記録も含めて消し、204を本文なしで返す。`id` が正の整数でなければ400、項目が無ければ404(ほかのAPIは、不正な `id` も404) |
 | `GET /api/items/{id}/icon` | 項目のアイコン画像を返す。`Content-Type` は保存した画像の種類。`Cache-Control: no-cache` と中身から作ったETagで、変わっていなければ304 |
 | `POST /api/items/{id}/completions` | 項目を今日の日付で実施したと記録する。本文は受け取らない。201で `{"id","item"}` を返す。`id` は取り消しに使う記録のid、`item` は記録した後の項目 |
 | `DELETE /api/items/{id}/completions/{completionID}` | 実施の記録を1件だけ取り消し、200で取り消した後の項目を返す |

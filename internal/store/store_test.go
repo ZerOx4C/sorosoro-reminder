@@ -78,3 +78,44 @@ func TestStorePersistsAcrossReopen(t *testing.T) {
 		t.Fatalf("icon of missing item: err = %v, want ErrNotFound", err)
 	}
 }
+
+// 項目を消すと、そのアイコンと実施の記録も消え、ほかの項目のものは残ることを確かめる。
+func TestDeleteItem(t *testing.T) {
+	ctx := context.Background()
+	s := openTemp(t)
+	icon := &Icon{ContentType: "image/png", Data: []byte("\x89PNG\r\n\x1a\ndummy")}
+	var ids []int64
+	for _, title := range []string{"A", "B"} {
+		it, err := s.CreateItem(ctx, ItemInput{Title: title, IntervalDays: 30, Icon: icon})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := s.AddCompletion(ctx, it.ID, mustDate(t, "2026-03-10")); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, it.ID)
+	}
+	// rows は表に残っている、その項目の行数を返す。
+	rows := func(table, column string, id int64) int {
+		t.Helper()
+		var n int
+		if err := s.db.QueryRow("SELECT COUNT(*) FROM "+table+" WHERE "+column+" = ?", id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	if err := s.DeleteItem(ctx, ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []int{0, 1} {
+		for _, v := range [][2]string{{"items", "id"}, {"item_icons", "item_id"}, {"item_completions", "item_id"}} {
+			if got := rows(v[0], v[1], ids[i]); got != want {
+				t.Errorf("%s of item %d: %d rows, want %d", v[0], ids[i], got, want)
+			}
+		}
+	}
+	if err := s.DeleteItem(ctx, ids[0]); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("delete twice: err = %v, want ErrNotFound", err)
+	}
+}
