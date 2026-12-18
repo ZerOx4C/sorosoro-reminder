@@ -61,6 +61,8 @@
     <form id="item-form" novalidate>
       <div class="screen-header">
         <a class="button" id="form-back" data-up>戻る</a>
+        <!-- 編集のときだけ出す。 -->
+        <button type="button" id="form-delete" class="danger">削除</button>
         <button type="submit"></button>
       </div>
       <h2 id="form-heading" class="visually-hidden" tabindex="-1"></h2>
@@ -88,6 +90,15 @@
         </div>
       </div>
     </form>
+    <!-- 削除の前の確認。showModal()で出すので、開いている間は背後を操作できず、Escでも閉じる。
+         押し間違いで消さないように、開いたときのフォーカスはキャンセルに置く。 -->
+    <dialog id="delete-dialog" aria-labelledby="delete-message">
+      <p id="delete-message"></p>
+      <div class="dialog-actions">
+        <button type="button" id="delete-cancel" autofocus>キャンセル</button>
+        <button type="button" id="delete-confirm" class="danger">削除</button>
+      </div>
+    </dialog>
     <!-- アイコンが無いときに枠に出す、画像の追加を表す絵。 -->
     <template id="add-icon">
       <span class="icon icon-default">

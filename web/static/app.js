@@ -31,6 +31,11 @@ const formIcon = document.getElementById('form-icon');
 const addIcon = document.getElementById('add-icon');
 const formError = document.getElementById('form-error');
 const submitButton = form.querySelector('button[type="submit"]');
+const deleteButton = document.getElementById('form-delete');
+const deleteDialog = document.getElementById('delete-dialog');
+const deleteMessage = document.getElementById('delete-message');
+const deleteCancel = document.getElementById('delete-cancel');
+const deleteConfirm = document.getElementById('delete-confirm');
 const messageScreen = document.getElementById('message-screen');
 const message = document.getElementById('message');
 
@@ -57,7 +62,7 @@ function showError(element, message) {
   element.hidden = message === '';
 }
 
-// request はAPIを呼び、応答のJSONを返す。失敗したら、画面に出すメッセージとHTTPのステータスを持つ例外を投げる。
+// request はAPIを呼び、応答のJSONを返す。本文の無い204ではnullを返す。失敗したら、画面に出すメッセージとHTTPのステータスを持つ例外を投げる。
 async function request(url, options) {
   let response;
   try {
@@ -65,6 +70,7 @@ async function request(url, options) {
   } catch {
     throw new Error('サーバーに接続できませんでした');
   }
+  if (response.status === 204) return null;
   const body = await response.json().catch(() => null);
   if (!response.ok || body === null) {
     const error = new Error(body?.error ?? `サーバーでエラーが起きました(${response.status})`);
@@ -246,6 +252,7 @@ function prepareForm(item) {
   formHeading.textContent = item ? '項目を編集' : '項目を登録';
   formBack.href = item ? `/items/${item.id}` : '/';
   submitButton.textContent = item ? '保存' : '登録';
+  deleteButton.hidden = item === null;
   drawFormIcon();
   showError(formError, '');
 }
@@ -254,6 +261,7 @@ function prepareForm(item) {
 function setSending(value) {
   sending = value;
   submitButton.disabled = value;
+  deleteButton.disabled = value;
   detailDone.disabled = value;
   [formBack, detailBack, detailEdit].forEach((link) => link.classList.toggle('disabled', value));
 }
@@ -331,6 +339,8 @@ function openCurrentPath() {
   visit += 1;
   // 送信に成功して移ったときも、送信中に「戻る」で離れたときも、ここで送信中を解く。
   setSending(false);
+  // 確認を出したままブラウザの「戻る」で移ることがある。開いたままだと移った先を操作できないので閉じる。
+  deleteDialog.close();
   // 画面を移ったら、前に押した「やった」は取り消せなくする。
   setCompletionId(null);
   showError(detailError, '');
@@ -352,9 +362,9 @@ function openCurrentPath() {
   showMessage('ページが見つかりません', moved ? message : null);
 }
 
-// 履歴には、どの画面から移ってきたか(from)を残す。上の画面へ戻るときに、履歴を積まずに戻れるかを見分ける。
+// 履歴には、どの画面から移ってきたか(from)と、その前の画面(before)を残す。上の画面へ戻るときに、履歴を積まずに戻れるかを見分ける。
 function pushPath(path) {
-  history.pushState({ from: location.pathname }, '', path);
+  history.pushState({ from: location.pathname, before: history.state?.from }, '', path);
   openCurrentPath();
   scrollTo(0, 0);
 }
@@ -396,7 +406,7 @@ form.elements.preferred_weekdays.forEach((button) => {
 // 登録・編集の画面では、どこに貼り付けても、クリップボードの画像をアイコンにする。
 // 文字の貼り付けを邪魔しないように、既定の動きは止めない(画像は入力欄には入らない)。
 document.addEventListener('paste', (event) => {
-  if (formScreen.hidden) return;
+  if (formScreen.hidden || deleteDialog.open) return;
   const file = Array.from(event.clipboardData.files).find((f) => f.type.startsWith('image/'));
   if (!file) return;
   // ファイル選択の欄に入れて、選んだときと同じようにプレビューして送る。
@@ -450,6 +460,49 @@ form.addEventListener('submit', async (event) => {
     history.back();
   } else {
     replacePath(detailPath);
+  }
+});
+
+deleteButton.addEventListener('click', () => {
+  if (sending) return;
+  // 入力欄で書き換えた値ではなく、保存してあるタイトルを出す。
+  deleteMessage.textContent = `「${editingItem.title}」を削除しますか?実施の記録も消え、元に戻せません。`;
+  deleteDialog.showModal();
+});
+
+deleteCancel.addEventListener('click', () => deleteDialog.close());
+
+deleteConfirm.addEventListener('click', async () => {
+  // 閉じた後にもう一度届いた押下では、何もしない。
+  if (sending || !deleteDialog.open) return;
+  deleteDialog.close();
+  const thisVisit = visit;
+  const { id } = editingItem;
+  showError(formError, '');
+  setSending(true);
+  try {
+    await request(`/api/items/${id}`, { method: 'DELETE' });
+  } catch (error) {
+    if (thisVisit !== visit) return;
+    setSending(false);
+    showError(formError, error.message);
+    deleteButton.focus({ preventScroll: true });
+    formError.scrollIntoView({ block: 'nearest' });
+    return;
+  }
+
+  knownItems.delete(id);
+  updatedAt.delete(id);
+  if (thisVisit !== visit) {
+    // 離れた先が一覧か詳細なら、結果が見えるように出し直す。
+    if (!listScreen.hidden || !detailScreen.hidden) openCurrentPath();
+    return;
+  }
+  // 一覧→詳細→編集と移ってきたなら、一覧まで戻る。消した項目の画面を「戻る」の先に残さず、一覧のスクロール位置も保つ。
+  if (cameFrom(`/items/${id}`) && history.state.before === '/') {
+    history.go(-2);
+  } else {
+    replacePath('/');
   }
 });
 

@@ -38,6 +38,13 @@ button:disabled, .button.disabled { opacity: 0.5; cursor: default; }
   #item-form button[type="submit"]:not(:disabled):hover { background: #1e52a8; }
 }
 #item-form button[type="submit"]:not(:disabled):active { background: #1e52a8; }
+/* 元に戻せない操作のボタン。 */
+button.danger { color: #b00020; border-color: #b00020; }
+dialog { box-sizing: border-box; width: min(24rem, calc(100% - 2rem)); padding: 1rem; color: inherit; border: 1px solid #999; border-radius: 8px; overflow-wrap: anywhere; }
+dialog::backdrop { background: rgb(0 0 0 / 0.4); }
+dialog p { margin: 0 0 1rem; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
+.dialog-actions button { min-width: 6.5rem; }
 /* 画面には出さず、読み上げには残す。 */
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .item-layout { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "icon title" "icon days" "icon body"; align-items: start; gap: 0.75rem; margin-top: 0.75rem; }
@@ -71,6 +78,8 @@ button.icon-slot { padding: 0; border: none; }
 #detail-done { width: 100%; }
 /* 狭い画面では、曜日と説明をアイコンの下まで広げ、曜日を押せる幅を保つ。 */
 @media (max-width: 30rem) {
+  /* 編集画面の上の段はボタンが3つ並ぶので、幅の狭い端末でもはみ出さないようにする。 */
+  .screen-header > * { min-width: 5rem; }
   .item-layout { grid-template-areas: "icon title" "days days" "body body"; }
   .icon-slot { width: 4.5rem; height: 4.5rem; }
   .title-row { align-self: center; }
