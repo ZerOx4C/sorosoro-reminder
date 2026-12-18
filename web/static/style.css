@@ -18,7 +18,7 @@ body { -webkit-user-select: none; user-select: none; }
 input, textarea, button, .button { font: inherit; min-height: 44px; box-sizing: border-box; }
 input, textarea { width: 100%; padding: 0.5rem; }
 textarea { display: block; resize: vertical; }
-input[type="text"], input[type="number"], textarea { border: 1px solid #999; border-radius: 8px; }
+input[type="text"], input[type="number"], input[type="date"], textarea { border: 1px solid #999; border-radius: 8px; }
 button, .button { padding: 0 1rem; background: #fff; color: #555; border: 1px solid #999; border-radius: 8px; cursor: pointer; }
 .button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 /* タッチの端末では押した後もhoverの色が残るので、hoverできる端末だけに付ける。 */

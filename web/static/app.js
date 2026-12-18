@@ -30,6 +30,7 @@ const formHeading = document.getElementById('form-heading');
 const formIcon = document.getElementById('form-icon');
 const addIcon = document.getElementById('add-icon');
 const formError = document.getElementById('form-error');
+const formLastDone = document.getElementById('form-last-done');
 const submitButton = form.querySelector('button[type="submit"]');
 const deleteButton = document.getElementById('form-delete');
 const deleteDialog = document.getElementById('delete-dialog');
@@ -244,7 +245,11 @@ function prepareForm(item) {
     form.elements.title.value = item.title;
     form.elements.description.value = item.description;
     form.elements.interval_days.value = item.interval_days;
+    form.elements.last_done_on.value = item.last_done_on ?? '';
   }
+  formLastDone.hidden = item === null;
+  // 隠すだけでは送られるので、登録では無効にする。
+  form.elements.last_done_on.disabled = item === null;
   // ボタンの状態はform.reset()では戻らないので、登録でも入れ直す。
   form.elements.preferred_weekdays.forEach((button) => {
     setPressed(button, item !== null && item.preferred_weekdays.includes(Number(button.value)));
@@ -429,6 +434,14 @@ form.addEventListener('submit', async (event) => {
     form.elements.preferred_weekdays.forEach((button) => {
       if (button.getAttribute('aria-pressed') === 'true') data.append(button.name, button.value);
     });
+    const lastDone = form.elements.last_done_on;
+    if (lastDone.validity.badInput) {
+      // 打ちかけや存在しない日付は値が空になり、そのまま送ると「変えない」になる。サーバーに不正な値として返させる。
+      data.set('last_done_on', 'invalid');
+    } else if (target && lastDone.value === (target.last_done_on ?? '')) {
+      // 変えていない日付は送らない。開いた後にほかの端末で記録した分を、古い日付で書き換えないようにする。
+      data.delete('last_done_on');
+    }
     const file = form.elements.icon.files[0];
     if (file && file.size > MAX_ICON_SIZE) {
       data.set('icon', await shrinkImage(file), 'icon');

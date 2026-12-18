@@ -20,6 +20,9 @@ const dbFileName = "sorosoro-reminder.db"
 // ErrNotFound は、指定したものが見つからないときに返す。
 var ErrNotFound = errors.New("not found")
 
+// ErrDoneOnTooOld は、最も新しい実施の記録を、2番目に新しい記録より前の日付に書き換えようとしたときに返す。
+var ErrDoneOnTooOld = errors.New("done on is before the second latest completion")
+
 // Store はSQLiteのDBを包む。
 type Store struct {
 	db *sql.DB
@@ -106,6 +109,7 @@ type ItemInput struct {
 	IntervalDays      int
 	PreferredWeekdays Weekdays
 	Icon              *Icon
+	LastDoneOn        time.Time // 前回実施日にする日(DateOf と同じ形の日付)。ゼロ値なら実施の記録を変えない。UpdateItem だけが使う
 }
 
 // Icon はアイコン画像。ContentType は画像の中身から判定したMIMEタイプ。
@@ -186,6 +190,8 @@ func (s *Store) CreateItem(ctx context.Context, in ItemInput) (Item, error) {
 
 // UpdateItem は項目のタイトル・説明・周期・希望の曜日を in の値に置き換え、更新した項目を返す。
 // in.Icon がnilなら今のアイコンを残す。項目が無ければ ErrNotFound を返す。
+// in.LastDoneOn がゼロ値でなければ、setLastDoneOn で前回実施日をその日にする。
+// その日にできないときは ErrDoneOnTooOld を返し、項目も変えない。
 func (s *Store) UpdateItem(ctx context.Context, id int64, in ItemInput) (Item, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -209,6 +215,11 @@ func (s *Store) UpdateItem(ctx context.Context, id int64, in ItemInput) (Item, e
 	}
 	if in.Icon != nil {
 		if err := putIcon(ctx, tx, id, in.Icon); err != nil {
+			return Item{}, err
+		}
+	}
+	if !in.LastDoneOn.IsZero() {
+		if err := setLastDoneOn(ctx, tx, id, in.LastDoneOn); err != nil {
 			return Item{}, err
 		}
 	}
@@ -247,6 +258,48 @@ func putIcon(ctx context.Context, tx *sql.Tx, itemID int64, icon *Icon) error {
 		itemID, icon.ContentType, icon.Data,
 	); err != nil {
 		return fmt.Errorf("put icon: %w", err)
+	}
+	return nil
+}
+
+// setLastDoneOn は項目の前回実施日を doneOn にする。最も新しい記録(日付が最大、同じ日ならidが最大)の日付を書き換え、
+// 記録が無ければ1件足す。2番目に新しい記録より前の日は、書き換えても前回実施日にならないので ErrDoneOnTooOld を返す。
+func setLastDoneOn(ctx context.Context, tx *sql.Tx, itemID int64, doneOn time.Time) error {
+	rows, err := tx.QueryContext(ctx,
+		"SELECT id, done_on FROM item_completions WHERE item_id = ? ORDER BY done_on DESC, id DESC LIMIT 2", itemID)
+	if err != nil {
+		return fmt.Errorf("query latest completions: %w", err)
+	}
+	defer rows.Close()
+
+	var ids []int64
+	var dates []string
+	for rows.Next() {
+		var id int64
+		var date string
+		if err := rows.Scan(&id, &date); err != nil {
+			return fmt.Errorf("scan completion: %w", err)
+		}
+		ids, dates = append(ids, id), append(dates, date)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate completions: %w", err)
+	}
+
+	// 日付は YYYY-MM-DD の文字列なので、文字列の大小が日付の前後になる。
+	date := doneOn.Format(time.DateOnly)
+	switch {
+	case len(ids) == 0:
+		_, err = tx.ExecContext(ctx, "INSERT INTO item_completions (item_id, done_on) VALUES (?, ?)", itemID, date)
+	case date == dates[0]:
+		return nil
+	case len(dates) > 1 && date < dates[1]:
+		return ErrDoneOnTooOld
+	default:
+		_, err = tx.ExecContext(ctx, "UPDATE item_completions SET done_on = ? WHERE id = ?", date, ids[0])
+	}
+	if err != nil {
+		return fmt.Errorf("set last done on: %w", err)
 	}
 	return nil
 }

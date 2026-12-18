@@ -515,3 +515,49 @@ func TestDeleteItemAPI(t *testing.T) {
 		}
 	}
 }
+
+// 更新で last_done_on を送ると前回実施日が変わり、不正な値は400で何も変えないことを確かめる。
+func TestUpdateLastDoneOn(t *testing.T) {
+	now := time.Date(2026, 12, 9, 15, 0, 0, 0, time.UTC) // 日本時間では12月10日の0時
+	h := newTestRouterAt(t, func() time.Time { return now })
+
+	created := decodeItem(t, serve(h, newMultipartRequest(t,
+		map[string]string{"title": "フィルター", "interval_days": "30"}, nil)), http.StatusCreated)
+	path := "/api/items/" + strconv.FormatInt(created.ID, 10)
+	put := func(title, lastDoneOn string) *httptest.ResponseRecorder {
+		fields := map[string]string{"title": title, "interval_days": "30", "last_done_on": lastDoneOn}
+		return serve(h, newMultipartRequestTo(t, http.MethodPut, path, fields, nil))
+	}
+	check := func(it itemResponse, date string, days int, recommended string) {
+		t.Helper()
+		if it.LastDoneOn == nil || *it.LastDoneOn != date || *it.DaysSinceDone != days || it.RecommendedOn != recommended {
+			body, _ := json.Marshal(it)
+			t.Fatalf("item = %s, want last_done_on %s", body, date)
+		}
+	}
+
+	// 一度もやっていない項目は、空なら変えず、日付を送れば記録ができる。
+	if it := decodeItem(t, put("フィルター", ""), http.StatusOK); it.LastDoneOn != nil {
+		t.Fatalf("last_done_on = %v, want nil", *it.LastDoneOn)
+	}
+	check(decodeItem(t, put("フィルター", "2026-12-01"), http.StatusOK), "2026-12-01", 9, "2026-12-31")
+	// 日本時間の今日は指定でき、空を送っても変わらない。
+	check(decodeItem(t, put("フィルター", "2026-12-10"), http.StatusOK), "2026-12-10", 0, "2027-01-09")
+	check(decodeItem(t, put("フィルター", ""), http.StatusOK), "2026-12-10", 0, "2027-01-09")
+
+	// 今日の記録を足すと、12月10日の記録が2件になり、2番目より前の日にはできない。
+	rec := serve(h, httptest.NewRequest(http.MethodPost, path+"/completions", nil))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("add completion: status %d", rec.Code)
+	}
+	for _, v := range []string{"2026-12-09", "2026-12-11", "2026-02-30", "2026/12/01", "0001-01-01", "invalid"} {
+		if rec := put("変更後", v); rec.Code != http.StatusBadRequest {
+			t.Errorf("last_done_on %q: status %d, body %s", v, rec.Code, rec.Body.String())
+		}
+	}
+	it := decodeItem(t, serve(h, httptest.NewRequest(http.MethodGet, path, nil)), http.StatusOK)
+	check(it, "2026-12-10", 0, "2027-01-09")
+	if it.Title != "フィルター" {
+		t.Fatalf("title = %q, want unchanged", it.Title)
+	}
+}

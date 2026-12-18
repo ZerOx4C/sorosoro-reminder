@@ -156,3 +156,66 @@ func TestListItemsOrder(t *testing.T) {
 		t.Fatalf("order = %q, want %q", got, want)
 	}
 }
+
+// 更新で前回実施日を指定すると、最も新しい記録だけが書き換わることを確かめる。
+func TestUpdateItemLastDoneOn(t *testing.T) {
+	ctx := context.Background()
+	s := openTemp(t)
+	created, err := s.CreateItem(ctx, ItemInput{Title: "フィルター", IntervalDays: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// records は記録を「id:日付」の形でidの順に返す。
+	records := func() string {
+		t.Helper()
+		var got string
+		err := s.db.QueryRow("SELECT COALESCE(group_concat(id || ':' || done_on, ' ' ORDER BY id), '') FROM item_completions").Scan(&got)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	update := func(date, title string) (Item, error) {
+		in := ItemInput{Title: title, IntervalDays: 30}
+		if date != "" {
+			in.LastDoneOn = mustDate(t, date)
+		}
+		return s.UpdateItem(ctx, created.ID, in)
+	}
+	mustUpdate := func(date, wantRecords string) {
+		t.Helper()
+		it, err := update(date, "フィルター")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if date != "" && !it.LastDoneOn.Equal(mustDate(t, date)) {
+			t.Fatalf("LastDoneOn = %v, want %s", it.LastDoneOn, date)
+		}
+		if got := records(); got != wantRecords {
+			t.Fatalf("records = %q, want %q", got, wantRecords)
+		}
+	}
+
+	mustUpdate("", "")
+	mustUpdate("2026-12-01", "1:2026-12-01")
+	mustUpdate("2026-11-01", "1:2026-11-01") // 記録が1件なら、いくらでも前にできる
+
+	for _, d := range []string{"2026-12-05", "2026-12-05"} {
+		if _, _, err := s.AddCompletion(ctx, created.ID, mustDate(t, d)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 同じ日なら、idが大きい記録を書き換える。
+	mustUpdate("2026-12-05", "1:2026-11-01 2:2026-12-05 3:2026-12-05")
+	mustUpdate("2026-12-08", "1:2026-11-01 2:2026-12-05 3:2026-12-08")
+	mustUpdate("2026-12-05", "1:2026-11-01 2:2026-12-05 3:2026-12-05")
+
+	if _, err := update("2026-12-04", "変更後"); !errors.Is(err, ErrDoneOnTooOld) {
+		t.Fatalf("err = %v, want ErrDoneOnTooOld", err)
+	}
+	it, err := s.GetItem(ctx, created.ID)
+	if err != nil || it.Title != "フィルター" {
+		t.Fatalf("item = %+v, err %v, want unchanged", it, err)
+	}
+}

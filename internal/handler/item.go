@@ -153,6 +153,7 @@ func (h *itemHandler) get(w http.ResponseWriter, r *http.Request) {
 
 // update は登録と同じ形のフォームで項目を更新し、更新した項目を返す。無ければ404を返す。
 // タイトル・説明・周期・希望の曜日は送られた値に置き換え(説明が無ければ空、希望の曜日が無ければ選択なしにする)、アイコンは送られたときだけ差し替える。
+// last_done_on(任意、YYYY-MM-DD)が送られて空でなければ、前回実施日をその日にする。
 func (h *itemHandler) update(w http.ResponseWriter, r *http.Request) {
 	id, ok := readItemID(w, r)
 	if !ok {
@@ -162,9 +163,26 @@ func (h *itemHandler) update(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if v := r.PostFormValue("last_done_on"); v != "" {
+		d, err := time.Parse(time.DateOnly, v)
+		// 0001-01-01はゼロ値になり「変えない」と区別できないので、不正とする。
+		if err != nil || d.IsZero() {
+			writeError(w, http.StatusBadRequest, "最後にやった日が日付として不正です")
+			return
+		}
+		if d.After(h.today()) {
+			writeError(w, http.StatusBadRequest, "最後にやった日は今日までの日付にしてください")
+			return
+		}
+		in.LastDoneOn = d
+	}
 	it, err := h.store.UpdateItem(r.Context(), id, in)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "項目が見つかりません")
+		return
+	}
+	if errors.Is(err, store.ErrDoneOnTooOld) {
+		writeError(w, http.StatusBadRequest, "最後にやった日は、1つ前に実施した記録の日付より前にできません")
 		return
 	}
 	if err != nil {
