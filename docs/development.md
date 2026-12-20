@@ -3,7 +3,7 @@
 ## 技術スタック(変更不可)
 
 - バックエンド: Go + 標準 `net/http` のみ(Gin/Echo等のWebフレームワークは導入しない)
-- DB: SQLite、ドライバは `modernc.org/sqlite`(CGO不要で、Docker向けに静的バイナリ1つでビルドできるため。`mattn/go-sqlite3` はCGOが要るため不採用)。kondate-supporterと同じドライバにそろえる
+- DB: SQLite、ドライバは `modernc.org/sqlite`(CGO不要で、Docker向けに静的バイナリ1つでビルドできるため。`mattn/go-sqlite3` はCGOが要るため不採用)
 - フロントエンド: 素のHTML/CSS/JavaScript(フレームワーク・ビルドツールなし)。画面はページを読み直さずに切り替えるSPAにする(理由は [architecture.md](architecture.md) の「画面の切り替え」)
 
 ## 方針
@@ -19,6 +19,7 @@
 ## コード全般
 
 - コメント(docコメント・TODO含む)は日本語で書く。識別子は英語
+- テキストファイルの改行はLFにする。LFでは正しく動かないもの(cmd.exeが読む `.bat` など)だけをCRLFにし、`.gitattributes` に指定する
 
 ## 動作確認
 

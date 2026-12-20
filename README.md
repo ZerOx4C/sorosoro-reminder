@@ -4,9 +4,8 @@
 
 ## 現在の機能
 
-- ブラウザから項目(タイトル・説明・周期の日数・希望の曜日・任意のアイコン画像)を登録・編集し、一覧と詳細で見る
-- 詳細の画面の「やった」ボタンで実施した日を記録し、一覧で最後にやった日からの日数を見る。一覧は次の実施時期が早い順に並ぶ
-- 周期と希望の曜日から決めた推奨実施日を、一覧と詳細で見る
+- 繰り返す作業を、周期や希望の曜日を付けて項目として管理する
+- 実施した日を記録し、次にやる日の目安を出す。一覧は時期の近い順に並ぶ
 
 ## 必要環境
 
@@ -36,19 +35,21 @@ Dockerのイメージを作り、コンテナを起動する。`http://localhost
 
 ## Dockerでの稼働
 
-デプロイ先のPCで、このリポジトリとcompose用リポジトリを兄弟のフォルダに置き、compose側から `build` でイメージを作る。compose用リポジトリに置く `compose.yaml` の例:
+デプロイ先のPCにこのリポジトリを置き、Docker Composeでイメージを作って起動する。このリポジトリの1つ上のフォルダに置く `compose.yaml` の例:
 
 ```yaml
 services:
   sorosoro-reminder:
-    build: ../sorosoro-reminder
+    build: ./sorosoro-reminder
     restart: unless-stopped
+    ports:
+      - "8080:8080"
     volumes:
       # SQLiteのファイルを置くデータ用フォルダ。コンテナを作り直しても残るよう、ホストのフォルダをマウントする。
-      - ./sorosoro-reminder-data:/data
-    # リバースプロキシと同じネットワークにつなぎ、コンテナの8080番へ転送させる。
-    # 直接開いて試すときは ports: ["8080:8080"] を足す。
+      - ./data/sorosoro-reminder:/data
 ```
 
+`docker compose up -d --build` で起動し、`http://<PCのアドレス>:8080/` を開く。
+
 - **ログ**: `docker compose logs sorosoro-reminder` で見る。
-- **更新**: このリポジトリを `git pull` してから、compose側で `docker compose up -d --build` を実行する。
+- **更新**: このリポジトリを `git pull` してから、`compose.yaml` のフォルダで `docker compose up -d --build` を実行する。
