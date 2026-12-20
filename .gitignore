@@ -1,2 +1,4 @@
 # make run で使うデータ用フォルダ(SOROSORO_DATA_DIRの既定値)
 /data/
+# 手元で go build したときの出力先
+/bin/
