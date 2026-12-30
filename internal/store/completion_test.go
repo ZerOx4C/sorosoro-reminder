@@ -113,7 +113,7 @@ func TestCompletions(t *testing.T) {
 	del(older, "")
 }
 
-// 次の実施時期が早い順に並び、未実施の項目は日本時間の登録日から数え、同じ日なら登録順になることを確かめる。
+// 推奨実施日が早い順に並び、未実施の項目は日本時間の登録日から数え、同じ日なら登録順になることを確かめる。
 func TestListItemsOrder(t *testing.T) {
 	ctx := context.Background()
 	s := openTemp(t)
@@ -122,15 +122,17 @@ func TestListItemsOrder(t *testing.T) {
 		interval  int
 		createdAt string
 		doneOn    string
+		weekdays  Weekdays
 	}{
-		{"実施済み 4/10", 30, "2026-01-01T00:00:00Z", "2026-03-11"},
-		{"未実施 4/2(UTCでは4/1)", 1, "2026-03-31T15:00:00Z", ""},
-		{"未実施 4/1", 1, "2026-03-31T14:59:59Z", ""},
-		{"実施済み 4/2", 2, "2026-03-01T00:00:00Z", "2026-03-31"},
-		{"未実施 4/10", 10, "2026-03-31T00:00:00Z", ""},
-		{"実施済み 3/5", 1, "2026-03-31T00:00:00Z", "2026-03-04"},
+		{"実施済み 4/10", 30, "2026-01-01T00:00:00Z", "2026-03-11", 0},
+		{"希望は日曜 4/5(予定日は4/11)", 30, "2026-01-01T00:00:00Z", "2026-03-12", Weekdays(0).With(time.Sunday)},
+		{"未実施 4/2(UTCでは4/1)", 1, "2026-03-31T15:00:00Z", "", 0},
+		{"未実施 4/1", 1, "2026-03-31T14:59:59Z", "", 0},
+		{"実施済み 4/2", 2, "2026-03-01T00:00:00Z", "2026-03-31", 0},
+		{"未実施 4/10", 10, "2026-03-31T00:00:00Z", "", 0},
+		{"実施済み 3/5", 1, "2026-03-31T00:00:00Z", "2026-03-04", 0},
 	} {
-		it, err := s.CreateItem(ctx, ItemInput{Title: v.title, IntervalDays: v.interval})
+		it, err := s.CreateItem(ctx, ItemInput{Title: v.title, IntervalDays: v.interval, PreferredWeekdays: v.weekdays})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -151,7 +153,7 @@ func TestListItemsOrder(t *testing.T) {
 	for _, it := range items {
 		got = append(got, it.Title)
 	}
-	want := []string{"実施済み 3/5", "未実施 4/1", "未実施 4/2(UTCでは4/1)", "実施済み 4/2", "実施済み 4/10", "未実施 4/10"}
+	want := []string{"実施済み 3/5", "未実施 4/1", "未実施 4/2(UTCでは4/1)", "実施済み 4/2", "希望は日曜 4/5(予定日は4/11)", "実施済み 4/10", "未実施 4/10"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("order = %q, want %q", got, want)
 	}

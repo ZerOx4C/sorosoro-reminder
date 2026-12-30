@@ -470,14 +470,20 @@ func TestPreferredWeekdays(t *testing.T) {
 	}
 	want(decodeItem(t, serve(h, httptest.NewRequest(http.MethodGet, path, nil)), http.StatusOK), "2100-03-10", time.Tuesday, time.Wednesday)
 
-	// 取り消すと未実施に戻り、予定日はとうに過ぎているので、今日以降の希望曜日になる。
+	// 取り消すと未実施に戻り、推奨実施日は、とうに過ぎていても登録日から数えた日になる。
+	update("0", "6")
 	want(decodeItem(t, serve(h, httptest.NewRequest(http.MethodDelete, path+"/completions/"+strconv.FormatInt(c.ID, 10), nil)), http.StatusOK),
-		"2100-03-02", time.Tuesday, time.Wednesday)
+		created.RecommendedOn, time.Sunday, time.Saturday)
 
 	// 送らなければ選択なしになり、JSONではnullではなく空の配列になる。
-	want(update(), "2100-03-01")
+	createdAt, err := time.Parse(time.RFC3339, created.CreatedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	due := store.DateOf(createdAt).AddDate(0, 0, 10).Format(time.DateOnly)
+	want(update(), due)
 	rec = serve(h, httptest.NewRequest(http.MethodGet, "/api/items", nil))
-	if !strings.Contains(rec.Body.String(), `"preferred_weekdays":[]`) || !strings.Contains(rec.Body.String(), `"recommended_on":"2100-03-01"`) {
+	if !strings.Contains(rec.Body.String(), `"preferred_weekdays":[]`) || !strings.Contains(rec.Body.String(), `"recommended_on":"`+due+`"`) {
 		t.Fatalf("list body %s", rec.Body.String())
 	}
 }
@@ -544,6 +550,23 @@ func TestUpdateLastDoneOn(t *testing.T) {
 	// 日本時間の今日は指定でき、空を送っても変わらない。
 	check(decodeItem(t, put("フィルター", "2026-12-10"), http.StatusOK), "2026-12-10", 0, "2027-01-09")
 	check(decodeItem(t, put("フィルター", ""), http.StatusOK), "2026-12-10", 0, "2027-01-09")
+
+	// 推奨実施日までの日数は、当日が0で、過ぎると負の数になる。
+	for _, v := range []struct {
+		now  time.Time
+		want int
+	}{
+		{time.Date(2026, 12, 9, 15, 0, 0, 0, time.UTC), 30},
+		{time.Date(2027, 1, 9, 14, 59, 0, 0, time.UTC), 0},
+		{time.Date(2027, 1, 9, 15, 0, 0, 0, time.UTC), -1},
+	} {
+		now = v.now
+		it := decodeItem(t, serve(h, httptest.NewRequest(http.MethodGet, path, nil)), http.StatusOK)
+		if it.DaysUntilRecommended != v.want || it.RecommendedOn != "2027-01-09" {
+			t.Errorf("at %s: days_until_recommended = %d, recommended_on = %s, want %d", v.now, it.DaysUntilRecommended, it.RecommendedOn, v.want)
+		}
+	}
+	now = time.Date(2026, 12, 9, 15, 0, 0, 0, time.UTC)
 
 	// 今日の記録を足すと、12月10日の記録が2件になり、2番目より前の日にはできない。
 	rec := serve(h, httptest.NewRequest(http.MethodPost, path+"/completions", nil))

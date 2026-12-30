@@ -14,12 +14,20 @@
 <!-- 画面ごとの部分。app.jsがURLに合う1つだけを出す。見出しは、画面を切り替えたときにフォーカスを移す先にする。 -->
 <main>
   <section id="list-screen" hidden>
-    <h2 tabindex="-1">項目の一覧</h2>
+    <h2 class="visually-hidden" tabindex="-1">項目の一覧</h2>
+    <a class="button" id="list-add" href="/items/new" aria-label="項目を追加">+</a>
     <p id="list-error" class="error" role="alert" hidden></p>
-    <ul id="item-list">
-      <!-- 追加用のパネル。一覧を読み直しても残し、項目はこの後ろに並べる。 -->
-      <li class="add-panel"><a href="/items/new">+ 追加</a></li>
-    </ul>
+    <!-- 時期の近さで2つに分ける。項目の無い側は、見出しごと隠す。 -->
+    <div id="item-list">
+      <div id="soon-group" hidden>
+        <h3>そろそろ</h3>
+        <ul class="soon"></ul>
+      </div>
+      <div id="later-group" hidden>
+        <h3>まだ先</h3>
+        <ul class="later"></ul>
+      </div>
+    </div>
     <p id="list-empty" hidden>項目はまだありません。</p>
   </section>
 
@@ -49,7 +57,8 @@
       </div>
       <div class="item-body">
         <div id="detail-description" class="value-box description-box"></div>
-        <div class="recommended">推奨実施日:<span id="detail-recommended"></span></div>
+        <div class="schedule">推奨実施日:<span id="detail-recommended"></span></div>
+        <div class="schedule">最後にやった日:<span id="detail-last-done"></span></div>
         <button type="button" id="detail-done"></button>
       </div>
     </div>

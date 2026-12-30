@@ -66,31 +66,21 @@ func (it Item) nextDueOn() time.Time {
 	return it.baseOn().AddDate(0, 0, it.IntervalDays)
 }
 
-// RecommendedOn は推奨実施日を返す。today は DateOf の返す今日の日付。
+// RecommendedOn は推奨実施日を返す。
 // 前回実施日(一度もやっていなければ登録日)より後で次の実施予定日以前の、最も遅い希望曜日の日とし、無ければ予定日とする。
-// その日が今日より前なら、予定日を越えても、今日以降で最も近い希望曜日の日とする。希望の曜日が無ければ、どの曜日でもよいとみなす。
-func (it Item) RecommendedOn(today time.Time) time.Time {
-	matches := func(d time.Time) bool {
-		return it.PreferredWeekdays == 0 || it.PreferredWeekdays.Has(d.Weekday())
-	}
+// 希望の曜日が無ければ、どの曜日でもよいとみなす。今日の日付では変わらず、実施しないまま過ぎれば過去の日になる。
+func (it Item) RecommendedOn() time.Time {
 	base, due := it.baseOn(), it.nextDueOn()
-	recommended := due
+	if it.PreferredWeekdays == 0 {
+		return due
+	}
 	// どの曜日も7日のうちに1度は来るので、調べるのは7日分で足りる。
 	for i := range 7 {
-		if d := due.AddDate(0, 0, -i); d.After(base) && matches(d) {
-			recommended = d
-			break
-		}
-	}
-	if !recommended.Before(today) {
-		return recommended
-	}
-	for i := range 7 {
-		if d := today.AddDate(0, 0, i); matches(d) {
+		if d := due.AddDate(0, 0, -i); d.After(base) && it.PreferredWeekdays.Has(d.Weekday()) {
 			return d
 		}
 	}
-	return today
+	return due
 }
 
 // jst は日付を決める基準の日本時間。実行するイメージにはタイムゾーンの情報が無いので、time.LoadLocation を使わず固定の時差で作る。
@@ -342,7 +332,7 @@ func (s *Store) GetItem(ctx context.Context, id int64) (Item, error) {
 	return it, err
 }
 
-// ListItems は項目をすべて、次の実施時期が早い順(同じ日なら登録した順)に返す。1件も無ければ空のスライスを返す。
+// ListItems は項目をすべて、推奨実施日が早い順(同じ日なら登録した順)に返す。1件も無ければ空のスライスを返す。
 func (s *Store) ListItems(ctx context.Context) ([]Item, error) {
 	rows, err := s.db.QueryContext(ctx, selectItems+" ORDER BY i.id")
 	if err != nil {
@@ -363,7 +353,7 @@ func (s *Store) ListItems(ctx context.Context) ([]Item, error) {
 	}
 	// 問い合わせが登録した順なので、安定な並べ替えで、同じ日の項目は登録した順のまま残る。
 	slices.SortStableFunc(items, func(a, b Item) int {
-		return a.nextDueOn().Compare(b.nextDueOn())
+		return a.RecommendedOn().Compare(b.RecommendedOn())
 	})
 	return items, nil
 }

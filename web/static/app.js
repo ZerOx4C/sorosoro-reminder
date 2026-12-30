@@ -5,11 +5,16 @@ const MAX_ICON_SIZE = 2 * 1024 * 1024;
 // 上限を超える画像を縮小するときの、長辺の長さ。PNGにしても上限を超えない大きさにする。
 const SHRUNK_ICON_SIDE = 512;
 
+// 一覧で「そろそろ」に入れる、推奨実施日までの残りの日数の上限。周期がこの日数以下の項目は、当日から入れる。
+const SOON_DAYS = 7;
+
 const APP_NAME = document.title;
 
 const screens = document.querySelectorAll('main > section');
 const listScreen = document.getElementById('list-screen');
 const list = document.getElementById('item-list');
+const soonGroup = document.getElementById('soon-group');
+const laterGroup = document.getElementById('later-group');
 const listEmpty = document.getElementById('list-empty');
 const listError = document.getElementById('list-error');
 const detailScreen = document.getElementById('detail-screen');
@@ -22,6 +27,7 @@ const detailTitle = document.getElementById('detail-title');
 const detailDescription = document.getElementById('detail-description');
 const detailInterval = document.getElementById('detail-interval');
 const detailRecommended = document.getElementById('detail-recommended');
+const detailLastDone = document.getElementById('detail-last-done');
 const detailWeekdays = document.getElementById('detail-weekdays');
 const formScreen = document.getElementById('form-screen');
 const form = document.getElementById('item-form');
@@ -141,49 +147,75 @@ function createIcon(item) {
   return createImage(version === undefined ? item.icon_url : `${item.icon_url}?v=${version}`);
 }
 
-// formatSchedule は周期と、一度でもやっていれば最後にやった日を返す。日数はサーバーが日本時間の日付で数えたものを使う。
-function formatSchedule(item) {
-  const interval = `${item.interval_days}日ごと`;
-  return item.days_since_done === null ? interval : `${interval} (最後にやった:${item.days_since_done}日前)`;
-}
-
-// formatRecommended は推奨実施日を曜日付きの文字列にする。日付はサーバーが決めたもので、端末の時刻帯でずれないようにUTCの日付として読み書きする。
-function formatRecommended(item) {
-  return new Date(`${item.recommended_on}T00:00:00Z`).toLocaleDateString('ja-JP', {
-    timeZone: 'UTC', year: 'numeric', month: 'numeric', day: 'numeric', weekday: 'short',
+// formatDate はサーバーの返す日付を曜日付きの文字列にする。日付はサーバーが決めたもので、端末の時刻帯でずれないようにUTCの日付として読み書きする。
+function formatDate(date, options) {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString('ja-JP', {
+    timeZone: 'UTC', month: 'numeric', day: 'numeric', weekday: 'short', ...options,
   });
 }
 
+// createRemaining は、推奨実施日までの残りか、過ぎた日数の表示を作る。日数はサーバーが日本時間の日付で数えたものを使う。
+function createRemaining(item) {
+  const days = item.days_until_recommended;
+  const number = document.createElement('strong');
+  number.textContent = days === 0 ? '今日' : Math.abs(days);
+  const remaining = document.createElement('div');
+  remaining.className = 'item-remaining';
+  if (days < 0) {
+    remaining.append(number, '日超過');
+  } else if (days === 0) {
+    remaining.append(number);
+  } else {
+    remaining.append('あと', number, '日');
+  }
+  return remaining;
+}
+
+// isSoon は一覧で「そろそろ」に入れるかどうかを返す。
+function isSoon(item) {
+  return item.days_until_recommended <= (item.interval_days <= SOON_DAYS ? 0 : SOON_DAYS);
+}
+
 function createListItem(item) {
+  const days = item.days_until_recommended;
   const title = document.createElement('div');
+  title.className = 'item-title';
   title.textContent = item.title;
-  const interval = document.createElement('div');
-  interval.className = 'item-schedule';
-  interval.textContent = formatSchedule(item);
-  const recommended = document.createElement('div');
-  recommended.className = 'item-schedule';
-  recommended.textContent = `推奨実施日:${formatRecommended(item)}`;
-  const text = document.createElement('div');
-  text.className = 'item-text';
-  text.append(title, interval, recommended);
+  const schedule = document.createElement('div');
+  schedule.className = 'item-schedule';
+  schedule.append(createRemaining(item));
+  if (days > 0 && isSoon(item)) {
+    const date = document.createElement('div');
+    date.className = 'item-date';
+    date.textContent = formatDate(item.recommended_on);
+    schedule.append(date);
+  }
 
   const link = document.createElement('a');
   link.href = `/items/${item.id}`;
-  link.append(createIcon(item), text);
+  link.classList.toggle('overdue', days < 0);
+  link.classList.toggle('today', days === 0);
+  link.append(createIcon(item), title, schedule);
   const li = document.createElement('li');
   li.append(link);
   return li;
 }
 
+// drawGroup は一覧の片方の組に項目を並べる。
+function drawGroup(group, items) {
+  group.hidden = items.length === 0;
+  group.querySelector('ul').replaceChildren(...items.map(createListItem));
+}
+
 function findListLink(path) {
-  return Array.from(list.querySelectorAll('a')).find((link) => link.pathname === path);
+  return Array.from(listScreen.querySelectorAll('a')).find((link) => link.pathname === path);
 }
 
 function drawList() {
   const focused = list.contains(document.activeElement) ? document.activeElement.pathname : null;
-  // 追加用のパネルは、フォーカスが外れないように取り外さず、項目だけを入れ替える。
-  list.querySelectorAll('li:not(.add-panel)').forEach((li) => li.remove());
-  list.append(...Array.from(knownItems.values(), createListItem));
+  const items = Array.from(knownItems.values());
+  drawGroup(soonGroup, items.filter(isSoon));
+  drawGroup(laterGroup, items.filter((item) => !isSoon(item)));
   listEmpty.hidden = knownItems.size > 0;
   // 入れ替えで外れたフォーカスを、同じ項目へ戻す。
   if (focused !== null) findListLink(focused)?.focus({ preventScroll: true });
@@ -204,7 +236,8 @@ function drawDetail(item) {
   });
   // 色だけでは読み上げに伝わらないので、選んでいる曜日を名前にする。
   detailWeekdays.setAttribute('aria-label', `希望の曜日:${selected.join('、') || '指定なし'}`);
-  detailRecommended.textContent = formatRecommended(item);
+  detailRecommended.textContent = formatDate(item.recommended_on, { year: 'numeric' });
+  detailLastDone.textContent = item.last_done_on === null ? 'なし' : formatDate(item.last_done_on, { year: 'numeric' });
 }
 
 // setCompletionId は取り消せる記録を切り替え、「やった」ボタンの文言を合わせる。

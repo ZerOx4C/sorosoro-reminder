@@ -42,18 +42,20 @@ var allowedIconTypes = map[string]bool{
 
 // itemResponse は項目のJSON。icon_url はアイコンが無ければnull。
 // last_done_on(前回実施日)と days_since_done(前回実施日から今日までの日数)は、一度もやっていなければnull。
-// preferred_weekdays は希望の曜日(日曜が0、土曜が6)を小さい順に並べた配列で、選択なしなら空。recommended_on は推奨実施日。
+// preferred_weekdays は希望の曜日(日曜が0、土曜が6)を小さい順に並べた配列で、選択なしなら空。
+// recommended_on は推奨実施日、days_until_recommended は今日から推奨実施日までの日数で、過ぎていれば負の数。
 type itemResponse struct {
-	ID                int64          `json:"id"`
-	Title             string         `json:"title"`
-	Description       string         `json:"description"`
-	IntervalDays      int            `json:"interval_days"`
-	PreferredWeekdays []time.Weekday `json:"preferred_weekdays"`
-	IconURL           *string        `json:"icon_url"`
-	CreatedAt         string         `json:"created_at"`
-	LastDoneOn        *string        `json:"last_done_on"`
-	DaysSinceDone     *int           `json:"days_since_done"`
-	RecommendedOn     string         `json:"recommended_on"`
+	ID                   int64          `json:"id"`
+	Title                string         `json:"title"`
+	Description          string         `json:"description"`
+	IntervalDays         int            `json:"interval_days"`
+	PreferredWeekdays    []time.Weekday `json:"preferred_weekdays"`
+	IconURL              *string        `json:"icon_url"`
+	CreatedAt            string         `json:"created_at"`
+	LastDoneOn           *string        `json:"last_done_on"`
+	DaysSinceDone        *int           `json:"days_since_done"`
+	RecommendedOn        string         `json:"recommended_on"`
+	DaysUntilRecommended int            `json:"days_until_recommended"`
 }
 
 // completionResponse は実施を記録したときのJSON。id は取り消しに使う記録のid、item は記録した後の項目。
@@ -64,14 +66,16 @@ type completionResponse struct {
 
 // toItemResponse は項目をJSONの形にする。today は store.DateOf の返す今日の日付。
 func toItemResponse(it store.Item, today time.Time) itemResponse {
+	recommendedOn := it.RecommendedOn()
 	res := itemResponse{
-		ID:                it.ID,
-		Title:             it.Title,
-		Description:       it.Description,
-		IntervalDays:      it.IntervalDays,
-		PreferredWeekdays: []time.Weekday{},
-		CreatedAt:         it.CreatedAt.Format(time.RFC3339),
-		RecommendedOn:     it.RecommendedOn(today).Format(time.DateOnly),
+		ID:                   it.ID,
+		Title:                it.Title,
+		Description:          it.Description,
+		IntervalDays:         it.IntervalDays,
+		PreferredWeekdays:    []time.Weekday{},
+		CreatedAt:            it.CreatedAt.Format(time.RFC3339),
+		RecommendedOn:        recommendedOn.Format(time.DateOnly),
+		DaysUntilRecommended: int(recommendedOn.Sub(today) / (24 * time.Hour)),
 	}
 	for d := time.Sunday; d <= time.Saturday; d++ {
 		if it.PreferredWeekdays.Has(d) {
